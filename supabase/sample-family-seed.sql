@@ -4,7 +4,17 @@
 -- HOW: Supabase -> SQL Editor -> paste this whole file -> Run. Then run
 --      supabase/sample-family-check.sql.
 -- SAFE TO RE-RUN: it wipes ONLY this one household's records and rebuilds them with dates
---      counted from today. Re-run about once a month so renewal dates stay in the future.
+--      counted from today. It also runs by itself every night (see sample-family-schedule.sql),
+--      so the dates always count from today. You can still paste it here to refresh by hand.
+-- DATE RULES (keep these when editing, or the sample will show "overdue" lines):
+--      1. A premium NOT marked GIRO shows "overdue" once its latest due date has passed. So its
+--         start date is set to (next due date - 1 year): the first date is the start, the next
+--         one is in the future, and nothing is overdue. EXCEPTION ON PURPOSE: two policies
+--         (Home contents, Chloe's hospital plan) are set a few days OVERDUE (4 and 2 days) to
+--         show visitors the overdue alert. Every refresh resets them to the same few days.
+--      2. A one-off reminder goes overdue after its date. A yearly or monthly reminder rolls
+--         forward and never goes overdue, so the reminders that can repeat are set to yearly.
+--      3. Warranty, maturity and expiry dates are always in the future.
 -- ALL OR NOTHING: it is one block. If anything fails, nothing is changed.
 -- NEEDS: the placeholder owner account (sample-owner@example.com) and the 6 photos in
 --      Storage > inventory-photos > <sample family id> > items. It stops with a clear
@@ -146,8 +156,8 @@ BEGIN
       620, 'annual', 500000, (d - interval '6 years')::date, (d - interval '6 years' + interval '25 years')::date,
       d + 41, true, 'settled', true, 'Death and total permanent disability', NULL),
     (ins_ci, hh, m_dan, 'Critical illness cover', 'Critical Illness', 'AIA', 'SAMPLE-0002',
-      2340, 'annual', 200000, (d - interval '5 years')::date, (d - interval '5 years' + interval '30 years')::date,
-      d + 12, false, 'review', true, 'Multi-stage critical illness', 'Renewal notice received. Check the premium before it is paid.'),
+      2340, 'annual', 200000, ((d + 30) - interval '1 year')::date, ((d + 30) - interval '1 year' + interval '30 years')::date,
+      d + 30, false, 'review', true, 'Multi-stage critical illness', 'Renewal notice received. Check the premium before it is paid.'),
     (gen_random_uuid(), hh, m_dan, 'Hospital plan (integrated shield)', 'Health', 'Prudential', 'SAMPLE-0003',
       1420, 'annual', 0, (d - interval '9 years')::date, NULL, d + 175, true, 'settled', true, 'Private hospital, B1 ward', NULL),
     (gen_random_uuid(), hh, m_mei, 'Term life, 25 years', 'Life', 'NTUC Income', 'SAMPLE-0004',
@@ -156,16 +166,16 @@ BEGIN
     (gen_random_uuid(), hh, m_mei, 'Hospital plan (integrated shield)', 'Health', 'Great Eastern', 'SAMPLE-0005',
       1150, 'annual', 0, (d - interval '9 years')::date, NULL, d + 230, true, 'settled', true, 'Private hospital, B1 ward', NULL),
     (gen_random_uuid(), hh, m_eth, 'Child hospital and surgical', 'Health', 'Great Eastern', 'SAMPLE-0006',
-      380, 'annual', 0, (d - interval '8 years')::date, NULL, d + 96, false, 'settled', true, NULL, NULL),
+      380, 'annual', 0, ((d + 96) - interval '1 year')::date, NULL, d + 96, false, 'settled', true, NULL, NULL),
     (gen_random_uuid(), hh, m_chl, 'Child hospital and surgical', 'Health', 'Great Eastern', 'SAMPLE-0007',
-      360, 'annual', 0, (d - interval '7 years')::date, NULL, d + 96, false, 'settled', true, NULL, NULL),
+      360, 'annual', 0, ((d - 2) - interval '7 years')::date, NULL, ((d - 2) + interval '1 year')::date, false, 'settled', true, NULL, NULL),
     (ins_car, hh, m_dan, 'Car insurance', 'Car', 'NTUC Income', 'SAMPLE-0008',
       1450, 'annual', 0, (d - interval '1 year' + interval '38 days')::date, NULL, d + 38, false, 'review', true,
       'Comprehensive', 'Compare quotes before renewing.'),
     (gen_random_uuid(), hh, m_dan, 'Home contents', 'Home', 'Etiqa', 'SAMPLE-0009',
-      168, 'annual', 60000, (d - interval '2 years')::date, NULL, d + 250, false, 'settled', true, NULL, NULL),
+      168, 'annual', 60000, ((d - 4) - interval '2 years')::date, NULL, ((d - 4) + interval '1 year')::date, false, 'settled', true, NULL, NULL),
     (gen_random_uuid(), hh, m_ama, 'Personal accident', 'Personal Accident', 'NTUC Income', 'SAMPLE-0010',
-      220, 'annual', 50000, (d - interval '3 years')::date, NULL, d + 130, false, 'settled', true, NULL, NULL);
+      220, 'annual', 50000, ((d + 130) - interval '1 year')::date, NULL, d + 130, false, 'settled', true, NULL, NULL);
 
   ------------------------------------------------------------------ investments
   INSERT INTO investments (id, household_id, member_id, name, group_name, cost_basis, current_value,
@@ -176,7 +186,7 @@ BEGIN
     (inv_robo, hh, m_mei, 'Global robo portfolio', 'Robo-Advisor Portfolio', 30000, 34200, 5.5, d - 20,
       500, 'monthly', (d - interval '4 years')::date, NULL, NULL, NULL, NULL, NULL, 'settled', true, 'Monthly top-up.'),
     (gen_random_uuid(), hh, m_eth, 'Education endowment (Ethan)', 'Endowment', 18000, 17200, 3.5, d - 40,
-      3600, 'annual', (d - interval '5 years')::date, (d + interval '2 years')::date,
+      3600, 'annual', ((d + 75) - interval '1 year')::date, (d + interval '2 years')::date,
       60000, (d + interval '6 years')::date, (d + interval '6 years')::date, 'one-off', 'settled', true,
       'Pays out when Ethan starts university.'),
     (gen_random_uuid(), hh, m_dan, 'SRS unit trust', 'SRS', 20000, 24000, 5, d - 15,
@@ -236,18 +246,18 @@ BEGIN
     (gen_random_uuid(), hh, f_bed, m_mei, 'Wardrobe', '3-door', 1, 'Furniture', NULL, NULL, NULL, NULL),
     (gen_random_uuid(), hh, f_din, m_mei, 'Dining table', 'Seats six', 1, 'Furniture', NULL, NULL, NULL, NULL),
     (i_oven,            hh, f_kit, m_mei, 'Oven', 'Built-in', 1, 'Appliance', d + 25, NULL, NULL, 'Warranty ends soon.'),
-    (gen_random_uuid(), hh, f_kit, m_mei, 'Fridge', 'Two-door', 1, 'Appliance', d - 40, NULL, NULL, 'Warranty ended.'),
+    (gen_random_uuid(), hh, f_kit, m_mei, 'Fridge', 'Two-door', 1, 'Appliance', d + 75, NULL, NULL, 'Warranty ends in a few months.'),
     (gen_random_uuid(), hh, f_kit, m_mei, 'Washing machine', 'Front-load, 8 kg', 1, 'Appliance', d + 400, NULL, NULL, NULL),
     (gen_random_uuid(), hh, f_sto, m_dan, 'Orange cabin suitcase', 'Used for family trips', 1, 'Travel', NULL, ph_path[6], ph_size[6], NULL);
 
   ------------------------------------------------------------------ reminders (9am Singapore time)
   INSERT INTO reminders (household_id, entity_type, entity_id, what, remind_at, recurrence) VALUES
-    (hh, 'insurance', ins_ci,  'Renew critical illness policy',      ((d + 5)::text  || at9)::timestamp AT TIME ZONE 'Asia/Singapore', NULL),
-    (hh, 'insurance', ins_car, 'Get 2 car insurance quotes',         ((d + 20)::text || at9)::timestamp AT TIME ZONE 'Asia/Singapore', NULL),
+    (hh, 'insurance', ins_ci,  'Renew critical illness policy',      ((d + 5)::text  || at9)::timestamp AT TIME ZONE 'Asia/Singapore', 'yearly'),
+    (hh, 'insurance', ins_car, 'Get 2 car insurance quotes',         ((d + 20)::text || at9)::timestamp AT TIME ZONE 'Asia/Singapore', 'yearly'),
     (hh, 'savings',   sav_fd,  'Fixed deposit matures: roll over?',  ((d + 40)::text || at9)::timestamp AT TIME ZONE 'Asia/Singapore', NULL),
     (hh, 'loan',      ln_hdb,  'Compare HDB loan with bank loans',   ((d + 90)::text || at9)::timestamp AT TIME ZONE 'Asia/Singapore', 'yearly'),
-    (hh, 'health',    hc_ama,  'Book Ah Ma''s polyclinic visit',     ((d + 8)::text  || at9)::timestamp AT TIME ZONE 'Asia/Singapore', NULL),
-    (hh, 'inventory', i_oven,  'Oven warranty ends this month',      ((d + 20)::text || at9)::timestamp AT TIME ZONE 'Asia/Singapore', NULL),
+    (hh, 'health',    hc_ama,  'Book Ah Ma''s polyclinic visit',     ((d + 8)::text  || at9)::timestamp AT TIME ZONE 'Asia/Singapore', 'yearly'),
+    (hh, 'inventory', i_oven,  'Oven warranty ends this month',      ((d + 20)::text || at9)::timestamp AT TIME ZONE 'Asia/Singapore', 'yearly'),
     (hh, 'investment', inv_robo, 'Top up the robo portfolio',        ((d + 3)::text  || at9)::timestamp AT TIME ZONE 'Asia/Singapore', 'monthly');
 
   ------------------------------------------------------------------ plans
