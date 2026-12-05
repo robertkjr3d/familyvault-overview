@@ -5,8 +5,7 @@ export const Route = createFileRoute("/privacy")({
   head: () => ({ meta: [{ title: "Privacy Policy — FamilyHub SG" }] }),
 });
 
-const LAST_UPDATED = "10 November 2026";
-// Placeholder — replace with a real, monitored inbox. See chat for details.
+const LAST_UPDATED = "4 December 2026";
 const CONTACT_EMAIL = "support@familyhubsg.com";
 
 function PrivacyPage() {
@@ -34,7 +33,7 @@ function PrivacyPage() {
         <Section title="Information we collect">
           <p>We collect information you choose to enter into the app, which may include:</p>
           <ul className="list-disc space-y-1 pl-5">
-            <li>Your email address, used to sign you in (by emailed link, passkey, or your Google account) and to send you a secure sign-in link</li>
+            <li>Your email address, used to sign you in (by emailed link, passkey, or your Google account) and to send you a secure sign-in link. We may also email you occasionally to ask for your feedback or to tell you about changes to the service, and you can ask us to stop at any time</li>
             <li>Household and family member details you add (names, relationships)</li>
             <li>Financial information you enter — properties, loans, insurance policies, investments, savings and CPF balances, and other assets</li>
             <li>Health-related notes you choose to add for yourself or family members</li>
