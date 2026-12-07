@@ -8,6 +8,7 @@ The **live Supabase database is the source of truth.** This folder holds these f
 - `sample-family-check.sql` — read-only. Run it after the seed and compare the `got` column with `expected`.
 - `sample-family-schedule.sql` — creates the nightly job `refresh-sample-family` (02:15 Singapore time = 18:15 UTC) so nobody has to re-run the seed. **The job holds its own copy of the seed.** If `sample-family-seed.sql` ever changes, paste and run this file again (it replaces the job). Stop the job with `SELECT cron.unschedule('refresh-sample-family');`.
 - `check-sample-refresh-job.sql` — read-only. Shows that the job exists, its schedule, its last run, and which version of the sample data it holds.
+- `add-member-monthly-income.sql` — adds the optional column `members.monthly_income` (used only by the dashboard Insurance Cover Check). Add-only, safe to run twice. Run it BEFORE deploying the app version that reads the column. Check with `check-member-monthly-income.sql` (read-only; expect 1 and 1 afterwards). Rollback: `undo-add-member-monthly-income.sql` (deletes the column; put the old app files back first).
 
 ## The one rule
 After **any** change to the database structure (SQL pasted into the SQL Editor), re-run `dump-schema.sql` and replace `schema.sql`. The git history of `schema.sql` is then the change log, so there is no folder of migration files to keep in sync. Cron jobs are not part of `schema.sql`, and data-only changes (such as the sample family seed) need no re-dump.

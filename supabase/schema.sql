@@ -411,7 +411,8 @@ CREATE TABLE public.members (
   short_name text,
   sort_order integer DEFAULT 0 NOT NULL,
   household_id uuid DEFAULT default_household_id() NOT NULL,
-  birth_year integer
+  birth_year integer,
+  monthly_income numeric
 );
 
 CREATE TABLE public.other_assets (
@@ -682,6 +683,8 @@ ALTER TABLE ONLY public.household_users ADD CONSTRAINT household_users_role_chec
 ALTER TABLE ONLY public.households ADD CONSTRAINT households_storage_tier_check CHECK ((storage_tier = ANY (ARRAY['free'::text, 'premium'::text])));
 
 ALTER TABLE ONLY public.investments ADD CONSTRAINT investments_invested_tracking_check CHECK ((invested_tracking = ANY (ARRAY['manual'::text, 'estimated'::text])));
+
+ALTER TABLE ONLY public.members ADD CONSTRAINT members_monthly_income_check CHECK (((monthly_income IS NULL) OR (monthly_income >= (0)::numeric)));
 
 ALTER TABLE ONLY public.planned_cashflow_events ADD CONSTRAINT planned_cashflow_events_type_check CHECK ((type = ANY (ARRAY['inflow'::text, 'outflow'::text])));
 

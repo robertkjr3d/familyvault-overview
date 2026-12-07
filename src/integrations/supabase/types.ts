@@ -1450,6 +1450,7 @@ export type Database = {
           sort_order: number
           household_id: string
           birth_year: number | null
+          monthly_income: number | null
         }
         Insert: {
           id?: string
@@ -1461,6 +1462,7 @@ export type Database = {
           sort_order?: number
           household_id?: string
           birth_year?: number | null
+          monthly_income?: number | null
         }
         Update: {
           id?: string
@@ -1472,6 +1474,7 @@ export type Database = {
           sort_order?: number
           household_id?: string
           birth_year?: number | null
+          monthly_income?: number | null
         }
         Relationships: [
           {

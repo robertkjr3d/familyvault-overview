@@ -9,6 +9,10 @@ export type Member = {
   color: string;
   sort_order: number;
   emoji: string | null;
+  // Optional: both come back from select("*"). monthly_income is only used by
+  // the insurance cover check (src/lib/coverCheck.ts).
+  birth_year?: number | null;
+  monthly_income?: number | null;
 };
 
 export function useMembers() {

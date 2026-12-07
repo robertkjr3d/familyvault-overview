@@ -5,7 +5,7 @@ export const Route = createFileRoute("/privacy")({
   head: () => ({ meta: [{ title: "Privacy Policy — FamilyHub SG" }] }),
 });
 
-const LAST_UPDATED = "4 December 2026";
+const LAST_UPDATED = "7 December 2026";
 const CONTACT_EMAIL = "support@familyhubsg.com";
 
 function PrivacyPage() {
@@ -35,7 +35,7 @@ function PrivacyPage() {
           <ul className="list-disc space-y-1 pl-5">
             <li>Your email address, used to sign you in (by emailed link, passkey, or your Google account) and to send you a secure sign-in link. We may also email you occasionally to ask for your feedback or to tell you about changes to the service, and you can ask us to stop at any time</li>
             <li>Household and family member details you add (names, relationships)</li>
-            <li>Financial information you enter — properties, loans, insurance policies, investments, savings and CPF balances, and other assets</li>
+            <li>Financial information you enter — properties, loans, insurance policies, investments, savings and CPF balances, other assets, and monthly income figures</li>
             <li>Health-related notes you choose to add for yourself or family members</li>
             <li>Inventory items and any photos or documents you upload</li>
             <li>Notes, reminders, and history you add against any record</li>

@@ -25,4 +25,6 @@ SELECT * FROM (
        (SELECT count(*) FROM (SELECT notes FROM insurance_policies WHERE household_id = 'a750df45-c320-46fd-b2c8-82389878db07' AND notes ILIKE '%@%') x)::text, '0'
   UNION ALL SELECT 19, 'anonymous guests signed up right now',
        (SELECT count(*) FROM auth.users WHERE is_anonymous)::text, 'any number (0 before launch)'
+  UNION ALL SELECT 20, 'members with a monthly income (insurance cover check)',
+       (SELECT count(*) FROM members WHERE household_id = 'a750df45-c320-46fd-b2c8-82389878db07' AND monthly_income IS NOT NULL)::text, '2'
 ) t ORDER BY n;

@@ -102,12 +102,12 @@ BEGIN
   DELETE FROM members                  WHERE household_id = hh;
 
   ------------------------------------------------------------------ family members
-  INSERT INTO members (id, household_id, name, short_name, emoji, color, sort_order, birth_year) VALUES
-    (m_dan, hh, 'Daniel Lim',      'DAN', '👨',  '#4F8EF7', 0, yr - 42),
-    (m_mei, hh, 'Mei Ling Lim',    'MEI', '👩',  '#E5738B', 1, yr - 40),
-    (m_eth, hh, 'Ethan Lim',       'ETH', '🧒',  '#3FA796', 2, yr - 12),
-    (m_chl, hh, 'Chloe Lim',       'CHL', '👧',  '#E0A030', 3, yr - 9),
-    (m_ama, hh, 'Ah Ma (Mdm Tan)', 'AMA', '👵',  '#8E6BC1', 4, yr - 73);
+  INSERT INTO members (id, household_id, name, short_name, emoji, color, sort_order, birth_year, monthly_income) VALUES
+    (m_dan, hh, 'Daniel Lim',      'DAN', '👨',  '#4F8EF7', 0, yr - 42, 8000),
+    (m_mei, hh, 'Mei Ling Lim',    'MEI', '👩',  '#E5738B', 1, yr - 40, 3800),
+    (m_eth, hh, 'Ethan Lim',       'ETH', '🧒',  '#3FA796', 2, yr - 12, NULL),
+    (m_chl, hh, 'Chloe Lim',       'CHL', '👧',  '#E0A030', 3, yr - 9,  NULL),
+    (m_ama, hh, 'Ah Ma (Mdm Tan)', 'AMA', '👵',  '#8E6BC1', 4, yr - 73, NULL);
 
   ------------------------------------------------------------------ settings
   INSERT INTO app_settings (household_id, family_name, monthly_income, monthly_expenses,

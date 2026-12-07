@@ -493,10 +493,14 @@ export async function runFullExport(householdId: string, members: Member[]) {
     columns: [
       { header: "Name", key: "name" },
       { header: "Short name", key: "short_name" },
+      { header: "Birth year", key: "birth_year" },
+      { header: "Monthly income (SGD)", key: "monthly_income" },
     ],
     rows: members.map((m) => ({
       name: `${m.emoji ? m.emoji + " " : ""}${m.name}`,
       short_name: m.short_name ?? "",
+      birth_year: m.birth_year ?? "",
+      monthly_income: m.monthly_income ?? "",
     })),
   });
 
@@ -753,10 +757,14 @@ export async function runFullBackupZip(householdId: string, members: Member[]) {
     columns: [
       { header: "Name", key: "name" },
       { header: "Short name", key: "short_name" },
+      { header: "Birth year", key: "birth_year" },
+      { header: "Monthly income (SGD)", key: "monthly_income" },
     ],
     rows: members.map((m) => ({
       name: `${m.emoji ? m.emoji + " " : ""}${m.name}`,
       short_name: m.short_name ?? "",
+      birth_year: m.birth_year ?? "",
+      monthly_income: m.monthly_income ?? "",
     })),
   });
 

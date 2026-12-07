@@ -68,6 +68,8 @@ import {
 } from "@/lib/householdRecordQueries";
 import { useCurrentRole } from "@/lib/useCurrentRole";
 import { InfoTip } from "@/components/InfoTip";
+import { computeCoverCheck, scopeMembers } from "@/lib/coverCheck";
+import { InsuranceCoverCheckCard } from "@/components/InsuranceCoverCheckCard";
 
 // Lazy-loaded: LifetimeChart pulls in recharts, by far the heaviest single
 // dependency in this route's bundle. Deferring it means the rest of the
@@ -96,7 +98,8 @@ function Dashboard() {
   const setMemberFilter = useAppStore((s) => s.setMemberFilter);
   const activeHouseholdId = useAppStore((s) => s.activeHouseholdId);
   const { canEdit } = useCurrentRole();
-  const { data: members = [] } = useMembers();
+  const membersQuery = useMembers();
+  const members = membersQuery.data ?? [];
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [cashFlowDetailOpen, setCashFlowDetailOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -752,26 +755,19 @@ function Dashboard() {
     cpfTotals.foreign.length > 0 ||
     insuranceSurrenderTotals.foreign.length > 0;
 
-  // Insurance adequacy — uses the full insurance array, not a currency-filtered
-  // subset, so a foreign-currency policy still counts toward "active policies"
-  // and its completeness check, and its sum assured is converted via the same
-  // FX-inclusive pattern as every other total on this page. Previously this
-  // excluded foreign policies entirely, which could understate someone's
-  // real coverage and wrongly show "not adequately covered."
-  const activeInsurance = insurance.filter((p: any) => p.status !== "inactive");
-  const sumAssuredTotals = groupByCurrency(activeInsurance, (p: any) => p.sum_assured);
-  const totalSumAssured = totalWithFx(sumAssuredTotals, fxRates);
-  const policiesWithNoSumAssured = activeInsurance.filter((p: any) => !p.sum_assured).length;
-  const incomeReplacementNeed = salaryIncome * 120;
-  const coverageRatio = incomeReplacementNeed > 0 ? totalSumAssured / incomeReplacementNeed : null;
-  const adequacyStatus =
-    incomeReplacementNeed === 0
-      ? "unset"
-      : totalSumAssured === 0
-        ? "none"
-        : coverageRatio !== null && coverageRatio >= 1
-          ? "covered"
-          : "partial";
+  // Insurance cover check — per person, against Singapore's rule-of-thumb
+  // guidance (9 x yearly income for death and total permanent disability,
+  // 4 x for critical illness). All the rules live in src/lib/coverCheck.ts
+  // (pure, unit-tested). Replaces the old household-level "10-year income
+  // need" snapshot, which added up every policy category against one income.
+  const coverCheck = computeCoverCheck({
+    // `insurance` is already limited to the selected family member, so the people
+    // are limited the same way (otherwise everyone else would show "No cover").
+    members: scopeMembers(members, memberFilter) as any,
+    policies: insurance as any,
+    fx: fxRates,
+    currentYear: today.getFullYear(), // Test Mode aware (same "today" as the rest of the page)
+  });
 
   // Financial health checks
   const healthChecks = [
@@ -837,31 +833,18 @@ function Dashboard() {
       };
     })(),
     (() => {
-      if (adequacyStatus === "unset")
+      const n = coverCheck.people.length;
+      if (coverCheck.overall === "unset")
         return {
           label: "Insurance coverage",
           status: "incomplete",
-          detail: "Set monthly income in Settings to calculate",
-          href: "/settings",
-        };
-      if (adequacyStatus === "none")
-        return {
-          label: "Insurance coverage",
-          status: "incomplete",
-          detail: "No sum assured entered on policies",
-          href: "/insurance",
-        };
-      if (adequacyStatus === "covered")
-        return {
-          label: "Insurance coverage",
-          status: "pass",
-          detail: `${Math.round((coverageRatio ?? 0) * 100)}% of 10-year income need covered`,
-          href: "/insurance",
+          detail: "Add each person's monthly income in Members to check cover",
+          href: "/members",
         };
       return {
         label: "Insurance coverage",
-        status: "warning",
-        detail: `Only ${Math.round((coverageRatio ?? 0) * 100)}% of 10-year income need covered`,
+        status: coverCheck.overall === "pass" ? "pass" : "warning",
+        detail: `${coverCheck.meetingCount} of ${n} ${n === 1 ? "person meets" : "people meet"} both the death/TPD and critical illness guides`,
         href: "/insurance",
       };
     })(),
@@ -1338,17 +1321,11 @@ function Dashboard() {
         fx={fxRates}
       />
 
-      {/* INSURANCE ADEQUACY */}
-      <InsuranceAdequacyCard
-        totalSumAssured={totalSumAssured}
-        incomeReplacementNeed={incomeReplacementNeed}
-        coverageRatio={coverageRatio}
-        adequacyStatus={adequacyStatus}
-        policiesWithNoSumAssured={policiesWithNoSumAssured}
-        activePolicyCount={activeInsurance.length}
-        hasForeign={sumAssuredTotals.foreign.length > 0}
-        fx={fxRates}
-      />
+      {/* INSURANCE COVER CHECK */}
+      {/* Wait for the family members to load, so it never flashes "add income" first. */}
+      {membersQuery.data !== undefined && (
+        <InsuranceCoverCheckCard result={coverCheck} fx={fxRates} />
+      )}
 
       {/* FINANCIAL HEALTH */}
       <FinancialHealthCard
@@ -1709,130 +1686,6 @@ function AssetAllocationCard({
               );
             })}
           </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function InsuranceAdequacyCard({
-  totalSumAssured,
-  incomeReplacementNeed,
-  coverageRatio,
-  adequacyStatus,
-  policiesWithNoSumAssured,
-  activePolicyCount,
-  hasForeign,
-  fx,
-}: {
-  totalSumAssured: number;
-  incomeReplacementNeed: number;
-  coverageRatio: number | null;
-  adequacyStatus: "covered" | "partial" | "none" | "unset";
-  policiesWithNoSumAssured: number;
-  activePolicyCount: number;
-  hasForeign: boolean;
-  fx?: FxRates | null;
-}) {
-  const statusConfig = {
-    covered: {
-      label: "Meets 10-year benchmark",
-      bar: "bg-settled",
-      text: "text-settled",
-      border: "border-settled/30  bg-settled/5",
-    },
-    partial: {
-      label: "Below 10-year benchmark",
-      bar: "bg-review",
-      text: "text-review",
-      border: "border-review/30   bg-review/5",
-    },
-    none: {
-      label: "No cover recorded",
-      bar: "bg-urgent",
-      text: "text-urgent",
-      border: "border-urgent/30   bg-urgent-soft/20",
-    },
-    unset: {
-      label: "Income not set",
-      bar: "bg-muted",
-      text: "text-muted-foreground",
-      border: "border-border bg-card",
-    },
-  };
-  const cfg = statusConfig[adequacyStatus];
-  const pct = coverageRatio != null ? Math.min(coverageRatio * 100, 100) : 0;
-
-  return (
-    <section className={`rounded-2xl border p-4 ${cfg.border}`}>
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-bold">Insurance Coverage Snapshot</h2>
-        <Link to="/insurance" className="text-xs font-semibold text-primary">
-          View policies →
-        </Link>
-      </div>
-
-      {adequacyStatus === "unset" ? (
-        <p className="text-xs text-muted-foreground">
-          Set your monthly income in{" "}
-          <a href="/settings" className="font-semibold text-primary underline">
-            Settings
-          </a>{" "}
-          to calculate coverage need.
-        </p>
-      ) : (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Sum Assured{hasForeign && <FxInfoNote fx={fx} />}
-              </div>
-              <div className="mt-0.5 text-lg font-bold">{fmtMoney(totalSumAssured)}</div>
-              {policiesWithNoSumAssured > 0 && (
-                <div className="text-[10px] text-muted-foreground">
-                  {policiesWithNoSumAssured} polic{policiesWithNoSumAssured === 1 ? "y" : "ies"}{" "}
-                  missing sum assured
-                </div>
-              )}
-            </div>
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                10-Year Income Need
-              </div>
-              <div className="mt-0.5 text-lg font-bold">{fmtMoney(incomeReplacementNeed)}</div>
-              <div className="text-[10px] text-muted-foreground">Monthly income × 120</div>
-            </div>
-          </div>
-
-          <div>
-            <div className="mb-1 flex items-center justify-between text-xs">
-              <span className={`font-semibold ${cfg.text}`}>{cfg.label}</span>
-              {coverageRatio != null && (
-                <span className="text-muted-foreground">
-                  {Math.round(coverageRatio * 100)}% covered
-                </span>
-              )}
-            </div>
-            <div className="h-2.5 overflow-hidden rounded-full bg-muted">
-              <div
-                className={`h-full rounded-full transition-all ${cfg.bar}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          </div>
-
-          <p className="text-[10px] text-muted-foreground">
-            Based on {activePolicyCount} active polic{activePolicyCount === 1 ? "y" : "ies"}.
-            Estimate only.
-            <span className="ml-1 inline-flex align-middle">
-              <InfoTip label="What this estimate leaves out">
-                Excludes savings, CPF and debt obligations.
-              </InfoTip>
-            </span>
-            <Link to="/insurance" className="ml-1 font-semibold text-primary">
-              Add sum assured →
-            </Link>
-          </p>
         </div>
       )}
     </section>

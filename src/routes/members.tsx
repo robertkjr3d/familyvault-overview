@@ -10,6 +10,8 @@ import { toast } from "sonner";
 import { Trash2, Save, UserPlus } from "lucide-react";
 import { HashHighlight } from "@/components/HashHighlight";
 import { useCurrentRole } from "@/lib/useCurrentRole";
+import { MoneyInput } from "@/components/MoneyInput";
+import { parseMonthlyIncome } from "@/lib/coverCheck";
 
 export const Route = createFileRoute("/members")({
   component: MembersPage,
@@ -24,7 +26,12 @@ type MemberRow = {
   emoji: string;
   sort_order: number;
   birth_year: number | null;
+  monthly_income: number | null;
 };
+
+// Editing state: the member fields plus the income as typed (a string), so a
+// half-typed number such as "5." is never forced through a number too early.
+type MemberDraft = Partial<MemberRow> & { income_input?: string };
 
 const MEMBER_COLORS = [
   "hsl(345 83% 47%)",
@@ -49,9 +56,10 @@ function MembersPage() {
   const [newEmoji, setNewEmoji] = useState("👤");
   const [newColor, setNewColor] = useState(MEMBER_COLORS[0]);
   const [newBirthYear, setNewBirthYear] = useState<string>("");
+  const [newIncome, setNewIncome] = useState<string>("");
   const [savingNew, setSavingNew] = useState(false);
 
-  const [editing, setEditing] = useState<Record<string, Partial<MemberRow>>>({});
+  const [editing, setEditing] = useState<Record<string, MemberDraft>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -62,7 +70,7 @@ function MembersPage() {
       if (!activeHouseholdId) return [];
       const { data, error } = await supabase
         .from("members" as any)
-        .select("id, name, short_name, color, emoji, sort_order, birth_year")
+        .select("id, name, short_name, color, emoji, sort_order, birth_year, monthly_income")
         .eq("household_id", activeHouseholdId)
         .order("sort_order", { ascending: true })
         .order("created_at", { ascending: true });
@@ -87,6 +95,11 @@ function MembersPage() {
       return;
     }
     const parsedBirthYear = newBirthYear ? parseInt(newBirthYear) : null;
+    const parsedIncome = parseMonthlyIncome(newIncome);
+    if (parsedIncome === undefined) {
+      toast.error("Please enter a valid monthly income, or leave it blank.");
+      return;
+    }
 
     setSavingNew(true);
     try {
@@ -98,6 +111,9 @@ function MembersPage() {
         color: newColor,
         sort_order: nextSortOrder,
         birth_year: parsedBirthYear,
+        // Only sent when filled in, so adding a member works exactly as before
+        // for anyone who leaves income blank.
+        ...(parsedIncome !== null ? { monthly_income: parsedIncome } : {}),
       };
       const { error } = await supabase.from("members" as any).insert(payload as any);
       if (error) throw error;
@@ -105,6 +121,7 @@ function MembersPage() {
       setNewShortName("");
       setNewEmoji("👤");
       setNewBirthYear("");
+      setNewIncome("");
       setNewColor(MEMBER_COLORS[(nextSortOrder + 1) % MEMBER_COLORS.length]);
       toast.success("Member added.");
       void qc.invalidateQueries({ queryKey: ["members"] });
@@ -125,6 +142,17 @@ function MembersPage() {
     }
     const birthYearRaw = draft.birth_year ?? member.birth_year;
     const parsedBirthYear = birthYearRaw ? Number(birthYearRaw) : null;
+    // Income is only written when the person actually edited that box, so
+    // saving a name or colour change never touches it.
+    let incomeUpdate: { monthly_income: number | null } | Record<string, never> = {};
+    if (draft.income_input !== undefined) {
+      const parsedIncome = parseMonthlyIncome(draft.income_input);
+      if (parsedIncome === undefined) {
+        toast.error("Please enter a valid monthly income, or leave it blank.");
+        return;
+      }
+      incomeUpdate = { monthly_income: parsedIncome };
+    }
 
     setSavingId(member.id);
     try {
@@ -136,6 +164,7 @@ function MembersPage() {
           emoji: ((draft.emoji ?? member.emoji ?? "👤").trim() || "👤").slice(0, 2),
           color: draft.color ?? member.color,
           birth_year: parsedBirthYear,
+          ...incomeUpdate,
         } as any)
         .eq("id", member.id)
         .select("id")
@@ -265,6 +294,13 @@ function MembersPage() {
                 </p>
               </div>
               <div className="space-y-1.5">
+                <Label className="text-xs">Monthly income (optional)</Label>
+                <MoneyInput value={newIncome} onChange={setNewIncome} placeholder="e.g. 5,000" />
+                <p className="text-[10px] text-muted-foreground">
+                  Salary before CPF. Only used for the insurance cover check.
+                </p>
+              </div>
+              <div className="space-y-1.5">
                 <Label className="text-xs">Emoji</Label>
                 <Input
                   value={newEmoji}
@@ -369,6 +405,35 @@ function MembersPage() {
                         />
                         <p className="text-[10px] text-muted-foreground">
                           Used for CPF and retirement projections
+                        </p>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Monthly income (optional)</Label>
+                        {canEdit ? (
+                          <MoneyInput
+                            value={
+                              draft.income_input !== undefined
+                                ? draft.income_input
+                                : member.monthly_income != null
+                                  ? String(member.monthly_income)
+                                  : ""
+                            }
+                            onChange={(v) =>
+                              setEditing((prev) => ({
+                                ...prev,
+                                [member.id]: { ...prev[member.id], income_input: v },
+                              }))
+                            }
+                            placeholder="e.g. 5,000"
+                          />
+                        ) : (
+                          <Input
+                            disabled
+                            value={member.monthly_income != null ? String(member.monthly_income) : ""}
+                          />
+                        )}
+                        <p className="text-[10px] text-muted-foreground">
+                          Salary before CPF. Only used for the insurance cover check.
                         </p>
                       </div>
                       <div className="space-y-1.5">
