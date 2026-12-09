@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Sparkles } from "lucide-react";
 import { RecordFormSheet } from "./RecordFormSheet";
 import { RecordWizardSheet } from "./RecordWizardSheet";
 import { recordConfigs } from "@/lib/recordConfigs";
 import { useCurrentRole } from "@/lib/useCurrentRole";
 import { useAppStore } from "@/lib/store";
+import { ADD_RECORD_EVENT } from "@/lib/addRecordEvent";
 
 const WIZARD_CONFIGS = new Set(["properties", "insurance_policies"]);
 
@@ -16,6 +17,19 @@ export function AddRecordFab({ configKey }: { configKey: keyof typeof recordConf
   const [wizardOpen, setWizardOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const hasWizard = WIZARD_CONFIGS.has(configKey as string);
+
+  // The "add your first one" tile on an empty page fires this event so it
+  // opens exactly what the round + button opens (the Guided / Full form
+  // choice where there is one, otherwise the form).
+  useEffect(() => {
+    if (!canEdit) return;
+    function onAddRequested() {
+      if (hasWizard) setMenuOpen(true);
+      else setFormOpen(true);
+    }
+    window.addEventListener(ADD_RECORD_EVENT, onAddRequested);
+    return () => window.removeEventListener(ADD_RECORD_EVENT, onAddRequested);
+  }, [canEdit, hasWizard]);
 
   if (!canEdit) return null;
   // The "more tips" tour never uses this button, but its own fixed

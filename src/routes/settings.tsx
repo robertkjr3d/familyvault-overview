@@ -1,4 +1,4 @@
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute, Navigate, useBlocker } from "@tanstack/react-router";
 import { useIsGuest } from "@/hooks/useIsGuest";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { useMembers } from "@/hooks/useMembers";
 import { useAppStore } from "@/lib/store";
 import { Trash2 } from "lucide-react";
+import { SaveButton } from "@/components/SaveButton";
+import { sameAsSaved } from "@/lib/settingsDirty";
 import { fmtMoney, fmtDate, convertToSgd } from "@/lib/format";
 import { unlinkedMortgageProperties } from "@/lib/netWorthMath";
 import { isCpfAccountType } from "@/lib/options";
@@ -206,6 +208,10 @@ function SettingsPageInner() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["app_settings", activeHouseholdId] });
       toast.success("Saved");
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Could not save. Please try again.";
+      toast.error(message);
     },
   });
 
@@ -1065,6 +1071,41 @@ function SettingsPageInner() {
   const surplusColor = surplus >= 0 ? "text-settled" : "text-urgent";
   const showSurplus = inc > 0 || exp > 0;
 
+  // "Has the person typed something different from what is saved?" per block.
+  // Drives the grey/active Save buttons and the leave-page warning.
+  const familyDirty = familyName !== "" && familyName !== (settings?.family_name ?? "");
+  const householdNameDirty =
+    !!householdName && householdNameInput.trim() !== householdName.trim();
+  const financesDirty =
+    !sameAsSaved(monthlyIncome, settings?.monthly_income, 0) ||
+    !sameAsSaved(monthlyExpenses, settings?.monthly_expenses, 0);
+  const assumptionsDirty =
+    !sameAsSaved(retirementYear, settings?.retirement_year, null, true) ||
+    !sameAsSaved(cpfPayoutAge, settings?.cpf_payout_age, 65, true) ||
+    !sameAsSaved(cpfMonthlyPayout, settings?.cpf_monthly_payout, 0) ||
+    !sameAsSaved(investmentGrowthRate, settings?.investment_growth_rate, 0) ||
+    !sameAsSaved(propertyAppreciationRate, settings?.property_appreciation_rate, 0) ||
+    !sameAsSaved(inflationRate, settings?.inflation_rate, 0) ||
+    !sameAsSaved(planningHorizonAge, settings?.planning_horizon_age, 85, true);
+  const alertsDirty =
+    !sameAsSaved(mortgageDays, settings?.mortgage_days, 90, true) ||
+    !sameAsSaved(insuranceDays, settings?.insurance_days, 60, true) ||
+    !sameAsSaved(fdDays, settings?.fd_days, 30, true) ||
+    !sameAsSaved(warrantyDays, settings?.warranty_days, 90, true);
+  const anyUnsaved =
+    familyDirty || householdNameDirty || financesDirty || assumptionsDirty || alertsDirty;
+
+  // Ask before leaving this page (other tab, back button, closing the browser)
+  // with typed-but-unsaved changes. Moving within this same page is not blocked.
+  useBlocker({
+    shouldBlockFn: ({ current, next }) => {
+      if (!anyUnsaved) return false;
+      if (current.pathname === next.pathname) return false;
+      return !window.confirm("You have unsaved changes on this page. Leave without saving?");
+    },
+    enableBeforeUnload: () => anyUnsaved,
+  });
+
   return (
     <div className="space-y-5 pb-6">
       <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
@@ -1079,12 +1120,11 @@ function SettingsPageInner() {
           onChange={(e) => setFamilyName(e.target.value)}
         />
         <p className="mt-1 text-[11px] text-muted-foreground">Shown as the app's header title.</p>
-        <button
-          className="mt-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+        <SaveButton
+          dirty={familyDirty}
+          pending={save.isPending}
           onClick={() => save.mutate({ family_name: familyName || settings?.family_name })}
-        >
-          Save
-        </button>
+        />
 
         {currentRole === "owner" && (
           <div className="mt-4 border-t border-border/40 pt-4">
@@ -1099,13 +1139,11 @@ function SettingsPageInner() {
             <p className="mt-1 text-[11px] text-muted-foreground">
               Shown in the household switcher and Share dialog, to everyone with access.
             </p>
-            <button
-              className="mt-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-              disabled={renameHousehold.isPending}
+            <SaveButton
+              dirty={householdNameDirty}
+              pending={renameHousehold.isPending}
               onClick={() => renameHousehold.mutate(householdNameInput)}
-            >
-              Save
-            </button>
+            />
           </div>
         )}
 
@@ -1178,17 +1216,16 @@ function SettingsPageInner() {
             </div>
           )}
         </div>
-        <button
-          className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+        <SaveButton
+          dirty={financesDirty}
+          pending={save.isPending}
           onClick={() =>
             save.mutate({
               monthly_income: parseFloat(monthlyIncome) || 0,
               monthly_expenses: parseFloat(monthlyExpenses) || 0,
             })
           }
-        >
-          Save
-        </button>
+        />
       </section>
 
       {/* Projection Assumptions */}
@@ -1315,8 +1352,9 @@ function SettingsPageInner() {
             </div>
           </div>
         </div>
-        <button
-          className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+        <SaveButton
+          dirty={assumptionsDirty}
+          pending={save.isPending}
           onClick={() =>
             save.mutate({
               retirement_year: parseInt(retirementYear) || null,
@@ -1330,9 +1368,7 @@ function SettingsPageInner() {
               planning_horizon_age: parseInt(planningHorizonAge) || 85,
             })
           }
-        >
-          Save
-        </button>
+        />
       </section>
 
       {/* Planned Events */}
@@ -1398,8 +1434,9 @@ function SettingsPageInner() {
             </div>
           </div>
         ))}
-        <button
-          className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+        <SaveButton
+          dirty={alertsDirty}
+          pending={save.isPending}
           onClick={() =>
             save.mutate({
               mortgage_days: parseInt(mortgageDays) || 90,
@@ -1408,9 +1445,7 @@ function SettingsPageInner() {
               warranty_days: parseInt(warrantyDays) || 90,
             })
           }
-        >
-          Save
-        </button>
+        />
       </section>
 
       {/* Test Mode */}

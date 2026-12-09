@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { noteCount } from "@/lib/notesHtml";
 import { AddRecordFab } from "@/components/AddRecordFab";
+import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { Bell } from "lucide-react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -44,7 +45,7 @@ function LoansPage() {
   const counts = useEntityCounts("loan", activeHouseholdId);
   const { data: fxRates } = useFxRates();
 
-  const { data: loans = [] } = useQuery({
+  const { data: loans = [], isSuccess: loansLoaded } = useQuery({
     queryKey: ["loans", memberFilter, activeHouseholdId],
     enabled: !!activeHouseholdId,
     queryFn: async () => {
@@ -84,6 +85,9 @@ function LoansPage() {
         <SortControl />
       </div>
       <MemberFilterBar table="loans" tourTarget="member-filter-loans" />
+      {loansLoaded && loans.length === 0 && (
+        <EmptyAddTile emptyText="No loans yet." buttonText="Add a loan" />
+      )}
       <div className="space-y-3">
         {sortCards(loans).map((l: any) => (
           <LoanRow

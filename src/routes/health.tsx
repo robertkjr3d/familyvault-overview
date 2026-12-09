@@ -1,4 +1,5 @@
 import { AddRecordFab } from "@/components/AddRecordFab";
+import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { noteCount } from "@/lib/notesHtml";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -32,7 +33,7 @@ function HealthPage() {
   const del = useDeleteMutation("health_conditions", "health", "health");
   const { data: members = [] } = useMembers();
 
-  const { data: items = [] } = useQuery({
+  const { data: items = [], isSuccess: itemsLoaded } = useQuery({
     queryKey: ["health", memberFilter, activeHouseholdId],
     enabled: !!activeHouseholdId,
     queryFn: async () => {
@@ -52,6 +53,9 @@ function HealthPage() {
         <SortControl />
       </div>
       <MemberFilterBar table="health_conditions" />
+      {itemsLoaded && items.length === 0 && (
+        <EmptyAddTile emptyText="No health records yet." buttonText="Add a health record" />
+      )}
       {members.map((m) => {
         const conditions = items.filter((c: any) => c.member_id === m.id);
         if (conditions.length === 0) return null;

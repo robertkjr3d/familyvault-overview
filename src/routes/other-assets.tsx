@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { noteCount } from "@/lib/notesHtml";
 import { AddRecordFab } from "@/components/AddRecordFab";
+import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -39,7 +40,7 @@ function OtherAssetsPage() {
   const counts = useEntityCounts("other_asset", activeHouseholdId);
   const { data: fxRates } = useFxRates();
 
-  const { data: items = [] } = useQuery({
+  const { data: items = [], isSuccess: itemsLoaded } = useQuery({
     queryKey: ["other_assets", memberFilter, activeHouseholdId],
     enabled: !!activeHouseholdId,
     queryFn: async () => {
@@ -64,9 +65,7 @@ function OtherAssetsPage() {
       </div>
       <MemberFilterBar table="other_assets" />
       {items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-          <p className="text-sm text-muted-foreground">No assets yet. Tap + to add one.</p>
-        </div>
+        itemsLoaded && <EmptyAddTile emptyText="No assets yet." buttonText="Add an asset" />
       ) : (
         <>
           {groups.map((g) => (

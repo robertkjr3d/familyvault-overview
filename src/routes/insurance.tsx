@@ -3,6 +3,7 @@ import { noteCount } from "@/lib/notesHtml";
 import { useCurrentRole } from "@/lib/useCurrentRole";
 import { Bell } from "lucide-react";
 import { AddRecordFab } from "@/components/AddRecordFab";
+import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { differenceInDays, parseISO } from "date-fns";
@@ -147,7 +148,7 @@ function InsurancePage() {
   const { data: fxRates } = useFxRates();
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
 
-  const { data: items = [] } = useQuery({
+  const { data: items = [], isSuccess: itemsLoaded } = useQuery({
     queryKey: ["insurance", memberFilter, activeHouseholdId],
     enabled: !!activeHouseholdId,
     queryFn: async () => {
@@ -238,10 +239,8 @@ function InsurancePage() {
         </div>
       )}
 
-      {items.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-          <p className="text-sm text-muted-foreground">No policies yet. Tap + to add your first.</p>
-        </div>
+      {itemsLoaded && items.length === 0 && (
+        <EmptyAddTile emptyText="No policies yet." buttonText="Add a policy" />
       )}
 
       {visibleCategories.map((cat) => (

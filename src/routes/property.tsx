@@ -3,6 +3,7 @@ import { noteCount } from "@/lib/notesHtml";
 import { HistoryLog } from "@/components/HistoryLog";
 import { AuditTrail } from "@/components/AuditTrail";
 import { AddRecordFab } from "@/components/AddRecordFab";
+import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -98,7 +99,7 @@ function PropertyPage() {
     },
   });
 
-  const { data: properties = [] } = useQuery({
+  const { data: properties = [], isSuccess: propertiesLoaded } = useQuery({
     queryKey: ["properties", memberFilter, activeHouseholdId],
     enabled: !!activeHouseholdId,
     queryFn: async () => {
@@ -132,6 +133,9 @@ function PropertyPage() {
       </div>
       <MemberFilterBar table="properties" />
 
+      {propertiesLoaded && properties.length === 0 && (
+        <EmptyAddTile emptyText="No properties yet." buttonText="Add a property" />
+      )}
       <div className="space-y-3">
         {sortCards(investments).map((p: any) => (
           <PropertyRow

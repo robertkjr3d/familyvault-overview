@@ -3,6 +3,7 @@ import { noteCount } from "@/lib/notesHtml";
 import { useCurrentRole } from "@/lib/useCurrentRole";
 import { Info, Bell } from "lucide-react";
 import { AddRecordFab } from "@/components/AddRecordFab";
+import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { differenceInDays, parseISO } from "date-fns";
@@ -132,7 +133,7 @@ function InvestmentsPage() {
   const counts = useEntityCounts("investment", activeHouseholdId);
   const { data: fxRates } = useFxRates();
 
-  const { data: items = [] } = useQuery({
+  const { data: items = [], isSuccess: itemsLoaded } = useQuery({
     queryKey: ["investments", memberFilter, activeHouseholdId],
     enabled: !!activeHouseholdId,
     queryFn: async () => {
@@ -186,9 +187,9 @@ function InvestmentsPage() {
       </div>
       <MemberFilterBar table="investments" />
       {items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-          <p className="text-sm text-muted-foreground">No investments yet.</p>
-        </div>
+        itemsLoaded && (
+          <EmptyAddTile emptyText="No investments yet." buttonText="Add an investment" />
+        )
       ) : (
         <>
           {groups.map((g) => (

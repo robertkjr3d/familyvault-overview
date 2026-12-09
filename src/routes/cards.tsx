@@ -2,6 +2,7 @@ import { Bell } from "lucide-react";
 import { noteCount } from "@/lib/notesHtml";
 import { useState } from "react";
 import { AddRecordFab } from "@/components/AddRecordFab";
+import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -35,7 +36,7 @@ function CardsPage() {
   const del = useDeleteMutation("credit_cards", "credit_cards", "credit_card");
   const counts = useEntityCounts("credit_card", activeHouseholdId);
 
-  const { data: items = [] } = useQuery({
+  const { data: items = [], isSuccess: itemsLoaded } = useQuery({
     queryKey: ["credit_cards", memberFilter, activeHouseholdId],
     enabled: !!activeHouseholdId,
     queryFn: async () => {
@@ -63,9 +64,7 @@ function CardsPage() {
       </div>
       <MemberFilterBar table="credit_cards" />
       {items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-          <p className="text-sm text-muted-foreground">No cards yet. Tap + to add one.</p>
-        </div>
+        itemsLoaded && <EmptyAddTile emptyText="No cards yet." buttonText="Add a card" />
       ) : (
         <>
           {activeCards.length > 0 && (

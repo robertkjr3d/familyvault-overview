@@ -655,7 +655,7 @@ export function PolicyChartCompareSection({
 
   return (
     <section className="mb-4 rounded-2xl border border-border bg-card p-4">
-      <h3 className="mb-2 text-sm font-bold">Policy illustration</h3>
+      <h3 className="mb-2 text-sm font-bold">Consolidated chart</h3>
       <div className="mb-3 flex flex-wrap gap-2">
         {charts.map((c) => {
           const isOn = displayedIds.has(c.id);

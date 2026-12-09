@@ -1,4 +1,5 @@
 import { AddRecordFab } from "@/components/AddRecordFab";
+import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { noteCount } from "@/lib/notesHtml";
 import { Bell } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -145,7 +146,7 @@ function SavingsPage() {
   const counts = useEntityCounts("savings", activeHouseholdId);
   const { data: fxRates } = useFxRates();
 
-  const { data: items = [] } = useQuery({
+  const { data: items = [], isSuccess: itemsLoaded } = useQuery({
     queryKey: ["savings", memberFilter, activeHouseholdId],
     enabled: !!activeHouseholdId,
     queryFn: async () => {
@@ -173,6 +174,9 @@ function SavingsPage() {
         <SortControl />
       </div>
       <MemberFilterBar table="savings_accounts" />
+      {itemsLoaded && items.length === 0 && (
+        <EmptyAddTile emptyText="No savings accounts yet." buttonText="Add a savings account" />
+      )}
       {groups.map((g) => (
         <section key={g}>
           <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
