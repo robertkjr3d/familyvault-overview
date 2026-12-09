@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { ChevronDown, ChevronUp, LineChart as LineChartIcon, X } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"; 
 import { toast } from "sonner";
 import {
@@ -144,13 +145,20 @@ export function PolicyChartToggle({
     <div className="mt-2">
       <button
         type="button"
-        className="text-[10px] font-medium text-primary"
+        aria-expanded={open}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
         onPointerDown={(e) => {
           e.preventDefault();
           setOpen((v) => !v);
         }}
       >
+        <LineChartIcon className="h-3.5 w-3.5" aria-hidden="true" />
         {label}
+        {open ? (
+          <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+        ) : (
+          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
       </button>
       {open && (
         <PolicyChartEditor
@@ -159,6 +167,7 @@ export function PolicyChartToggle({
           householdId={householdId}
           memberId={memberId}
           setDisplayedIds={setDisplayedIds}
+          onClose={() => setOpen(false)}
         />
       )}
     </div>
@@ -171,12 +180,14 @@ function PolicyChartEditor({
   householdId,
   memberId,
   setDisplayedIds,
+  onClose,
 }: {
   recordId: string;
   recordCategory: "insurance" | "investments";
   householdId: string;
   memberId: string;
   setDisplayedIds: (updater: (prev: Set<string>) => Set<string>) => void;
+  onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const [phases, setPhases] = useState<ChartPhase[] | null>(null); // null until seeded from the query below
@@ -224,7 +235,7 @@ function PolicyChartEditor({
         },
       }),
     onSuccess: (result) => {
-      toast.success("Chart saved and displayed");
+      toast.success("Chart added to the consolidated chart");
       // Saving a chart also shows it in the compare view immediately —
       // an FA who just built a chart wants to show it right away, not
       // hunt for a second toggle elsewhere on the page.
@@ -268,8 +279,30 @@ function PolicyChartEditor({
 
   const bars = useMemo(() => withCumulative(expandPhasesToYearlyBars(phases ?? [])), [phases]);
 
+  // A clear way to close the panel, shown whether it is loading or ready.
+  const closeButton = (
+    <div className="flex items-center justify-between">
+      <span className="text-xs font-semibold">Policy chart</span>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-7 gap-1 px-2 text-xs"
+        onClick={onClose}
+      >
+        <X className="h-3.5 w-3.5" aria-hidden="true" />
+        Close
+      </Button>
+    </div>
+  );
+
   if (isLoading || phases === null) {
-    return <p className="mt-2 text-xs text-muted-foreground">Loading...</p>;
+    return (
+      <div className="mt-2 space-y-2 rounded-lg border border-dashed border-border/60 p-3">
+        {closeButton}
+        <p className="text-xs text-muted-foreground">Loading...</p>
+      </div>
+    );
   }
 
   function updatePhase(id: string, patch: Partial<ChartPhase>) {
@@ -303,6 +336,7 @@ function PolicyChartEditor({
 
   return (
     <div className="mt-2 space-y-3 rounded-lg border border-dashed border-border/60 p-3">
+      {closeButton}
       {data?.memberBirthYear == null && (
         <p className="rounded-md bg-review/10 p-2 text-[10px] text-review-foreground">
           No birth year on file, so ages are relative years, not real ages.
@@ -426,7 +460,7 @@ function PolicyChartEditor({
             disabled={saveMutation.isPending || (phases ?? []).length === 0}
             onClick={handleSave}
           >
-            {saveMutation.isPending ? "Saving..." : "Save & display chart"}
+            {saveMutation.isPending ? "Saving..." : "Add to consolidated chart"}
           </Button>
         </div>
       </div>

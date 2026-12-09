@@ -946,15 +946,23 @@ function Dashboard() {
           <Kpi
             label="Active Alerts"
             value={String(alertCount)}
-            accent={alertCount > 0 ? "bad" : "neutral"}
+            accent={alertCount > 0 ? "alert" : "neutral"}
             sub={`${urgent.length} urgent · ${review.length} to review`}
           />
         </button>
         <button type="button" onClick={openNetWorthBreakdown} className="text-left w-full h-full">
-          <Kpi label="Total Assets" value={fmtMoney(totalAssets)} />
+          <Kpi
+            label="Total Assets"
+            value={fmtMoney(totalAssets)}
+            accent={totalAssets > 0 ? "good" : "neutral"}
+          />
         </button>
         <button type="button" onClick={openNetWorthBreakdown} className="text-left w-full h-full">
-          <Kpi label="Total Liabilities" value={fmtMoney(totalLiabilities)} />
+          <Kpi
+            label="Total Liabilities"
+            value={fmtMoney(totalLiabilities)}
+            accent={totalLiabilities > 0 ? "bad" : "neutral"}
+          />
         </button>
       </div>
 
@@ -1417,26 +1425,31 @@ function Kpi({
 }: {
   label: string;
   value: string;
-  accent?: "good" | "bad" | "neutral" | "gold";
+  // good = green tint (assets), bad = pink tint (liabilities), alert = red number
+  // only (no tint), gold = headline, neutral = plain.
+  accent?: "good" | "bad" | "alert" | "neutral" | "gold";
   big?: boolean;
   sub?: ReactNode;
 }) {
   const valueColor =
     accent === "good"
       ? "text-settled"
-      : accent === "bad"
+      : accent === "bad" || accent === "alert"
         ? "text-urgent"
         : accent === "gold"
           ? "text-primary"
           : "";
-  const borderTop =
-    accent === "bad"
-      ? "bg-urgent-soft/30 border-urgent/30"
-      : accent === "gold"
-        ? "border-primary/40"
-        : "";
+  // Tinted tiles use the app's existing card-tint colours (also defined for dark
+  // mode). They replace the plain border and background instead of stacking on
+  // them, so two background classes never compete.
+  const surface =
+    accent === "good"
+      ? "border-settled-border bg-settled-tint"
+      : accent === "bad"
+        ? "border-urgent-border bg-urgent-tint"
+        : `border-border bg-card ${accent === "gold" ? "border-primary/40" : ""}`;
   return (
-    <div className={`rounded-2xl border border-border bg-card p-3 h-full ${borderTop}`}>
+    <div className={`rounded-2xl border p-3 h-full ${surface}`}>
       <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         {label}
       </div>
