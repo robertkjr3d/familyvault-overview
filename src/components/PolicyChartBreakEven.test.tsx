@@ -15,6 +15,7 @@ const html = (props: Partial<Parameters<typeof BreakEvenNote>[0]>) =>
     <BreakEvenNote
       breakEven={{ withCapital: null, payoutsOnly: null }}
       capitalUsed={false}
+      capitalGuaranteed={false}
       paidAnything={true}
       receivedAnything={true}
       {...props}
@@ -25,7 +26,23 @@ describe("BreakEvenNote", () => {
   it("says when capital plus payouts break even", () => {
     const out = html({ capitalUsed: true, breakEven: { withCapital: 33, payoutsOnly: null } });
     expect(out).toContain("Break-even at age 33");
-    expect(out).toContain("capital available plus payouts received");
+    expect(out).toContain("illustrated cash value (not guaranteed) plus payouts received");
+  });
+
+  it("says guaranteed only when every cash value is ticked guaranteed", () => {
+    const out = html({
+      capitalUsed: true,
+      capitalGuaranteed: true,
+      breakEven: { withCapital: 33, payoutsOnly: null },
+    });
+    expect(out).toContain("guaranteed cash value plus payouts received");
+    expect(out).not.toContain("illustrated cash value");
+  });
+
+  it("always carries the plain warning under a cash value chart, and never calls it capital", () => {
+    const out = html({ capitalUsed: true, breakEven: { withCapital: 33, payoutsOnly: null } });
+    expect(out).toContain("surrendering early may return less than the premiums paid");
+    expect(out.toLowerCase()).not.toContain("capital");
   });
 
   it("adds the payouts-alone age when it is later than the capital one", () => {
@@ -41,6 +58,7 @@ describe("BreakEvenNote", () => {
   it("says plainly when capital is entered but still not enough within the chart", () => {
     const out = html({ capitalUsed: true });
     expect(out).toContain("stay below the total paid in");
+    expect(out.toLowerCase()).not.toContain("capital");
   });
 
   it("without capital: shows a positive break-even only, and never a new negative sentence", () => {

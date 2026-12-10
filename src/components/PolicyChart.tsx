@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { ChevronDown, ChevronUp, LineChart as LineChartIcon, X } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -28,6 +28,7 @@ import {
   withCapital,
   computeBreakEven,
   hasCapital,
+  allCapitalGuaranteed,
   capitalAtAge,
   type BreakEven,
   type ChartPhase,
@@ -35,6 +36,7 @@ import {
   type ChartPhaseFrequency,
 } from "@/lib/policyChartMath";
 import { fmtMoney } from "@/lib/format";
+import { MoneyInput } from "@/components/MoneyInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -75,6 +77,11 @@ const LINE_PAID_IN = "#c026d3"; // magenta
 const LINE_RECEIVED = "#0d9488"; // teal
 const LINE_VALUE = "#2563eb"; // blue
 const LINE_WIDTH = 3;
+
+// What the adviser-facing screens call the "capital" row type. The stored value stays "capital"
+// (older saved charts), but on screen it is a cash / surrender value, never "capital": MAS and
+// LIA have warned against describing investment-linked policies as capital guaranteed.
+const CAPITAL_LABEL = "Cash value";
 
 // Abbreviates large axis values (70000 -> "70k", 1250000 -> "1.25M") so the
 // y-axis never gets clipped for realistic premium/payout figures — the
@@ -360,7 +367,7 @@ function PolicyChartEditor({
         ...list,
         {
           id: newPhaseId(),
-          label: "Capital available",
+          label: CAPITAL_LABEL,
           direction: "capital",
           startAge,
           endAge: 100,
@@ -435,7 +442,7 @@ function PolicyChartEditor({
                     yAxisId="right"
                     type="stepAfter"
                     dataKey="capital"
-                    name="Capital available"
+                    name="Cash value"
                     fill={LINE_VALUE}
                     fillOpacity={0.12}
                     stroke="none"
@@ -467,7 +474,7 @@ function PolicyChartEditor({
                     yAxisId="right"
                     type="linear"
                     dataKey="totalValue"
-                    name="Total value (capital + received)"
+                    name="Total if surrendered (cash value + received)"
                     stroke={LINE_VALUE}
                     strokeWidth={LINE_WIDTH}
                     dot={false}
@@ -499,6 +506,7 @@ function PolicyChartEditor({
           <BreakEvenNote
             breakEven={breakEven}
             capitalUsed={capitalUsed}
+            capitalGuaranteed={allCapitalGuaranteed(phases ?? [])}
             paidAnything={(bars[bars.length - 1]?.cumulativeIn ?? 0) > 0}
             receivedAnything={(bars[bars.length - 1]?.cumulativeOut ?? 0) > 0}
           />
@@ -541,7 +549,7 @@ function PolicyChartEditor({
             className="h-7 px-2 text-xs"
             onClick={addCapital}
           >
-            + Capital available
+            + Cash value
           </Button>
         </div>
         <div className="flex gap-2">
@@ -575,7 +583,7 @@ function PolicyChartEditor({
 const DIRECTIONS: { value: ChartPhaseDirection; label: string }[] = [
   { value: "in", label: "Pay in" },
   { value: "out", label: "Pay out" },
-  { value: "capital", label: "Capital available" },
+  { value: "capital", label: "Cash value (if surrendered)" },
 ];
 const FREQUENCIES: { value: ChartPhaseFrequency; label: string }[] = [
   { value: "annual", label: "Per year" },
@@ -583,31 +591,61 @@ const FREQUENCIES: { value: ChartPhaseFrequency; label: string }[] = [
   { value: "lump-sum", label: "One-time" },
 ];
 
-// A plain integer text field (0-100) - deliberately NOT type="number".
-// Native number-input spin arrows overlap the field's own text on narrow
-// widths and clip the second digit of a 2-3 digit age, confirmed on a
-// real browser - text + inputMode sidesteps that entirely and matches
-// the numeric-input pattern insurance.tsx's UpdateSurrenderValueInline
-// already uses elsewhere in this app.
+// The editor's controls share one look: 32px tall (easier to hit than the old 24px), 16px text on
+// phones (smaller text makes iPhone Safari zoom the page when a field is tapped) and 12px from
+// the md breakpoint up. The shared Input already switches to 14px at md, which is what used to
+// cut the last "0" off "100", so every size here is set for both breakpoints.
+const FIELD_TEXT = "text-base md:text-xs";
+const SELECT_CLASS = `h-8 w-full rounded border border-input bg-background px-1.5 ${FIELD_TEXT}`;
+
+// A plain integer text field (0-100) - deliberately NOT type="number" (the GOV.UK Design System
+// team's guidance for numbers like this): native spin arrows overlap the text on narrow widths,
+// and number inputs silently throw away what they do not accept.
 function AgeField({
   value,
   onChange,
   disabled,
+  label,
 }: {
   value: number;
   onChange: (n: number) => void;
   disabled?: boolean;
+  label: string;
 }) {
   return (
     <Input
       type="text"
       inputMode="numeric"
+      aria-label={label}
       value={value}
       disabled={disabled}
       onChange={(e) =>
         onChange(Math.max(0, Math.min(100, Number(e.target.value.replace(/[^0-9]/g, "")) || 0)))
       }
-      className="h-6 w-12 text-center text-[11px]"
+      className={`h-8 w-14 px-1 text-center ${FIELD_TEXT}`}
+    />
+  );
+}
+
+// Money field with thousands commas ("110,000") using the app's shared MoneyInput. The text being
+// typed is kept here, so "2." and "0.5" can be typed (the number alone would swallow the dot),
+// and it re-syncs if the amount is changed from outside.
+function AmountField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(value ? String(value) : "");
+  useEffect(() => {
+    if ((Number(text) || 0) !== value) setText(value ? String(value) : "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to the amount changing from outside
+  }, [value]);
+  return (
+    <MoneyInput
+      size="sm"
+      value={text}
+      placeholder="Amount"
+      onChange={(raw) => {
+        const clean = raw.replace(/-/g, ""); // amounts are never negative here
+        setText(clean);
+        onChange(Number(clean) || 0);
+      }}
     />
   );
 }
@@ -623,23 +661,24 @@ function PhaseRow({
 }) {
   const isCapital = phase.direction === "capital";
 
-  // Switching a row to or from "Capital available" also resets the fields that mean something
-  // different for it: capital is a single amount available from one age to another (to 100 =
-  // for as long as the chart runs), never a monthly or yearly flow.
+  // Switching a row to or from "Cash value" also resets the fields that mean something
+  // different for it: a cash value is a single amount that is available from one age to another
+  // (to 100 = for as long as the chart runs), never a monthly or yearly flow.
   function changeDirection(direction: ChartPhaseDirection) {
     if (direction === "capital") {
       onChange({
         direction,
         frequency: "lump-sum",
         endAge: 100,
-        label: phase.label === "New phase" ? "Capital available" : phase.label,
+        label: phase.label === "New phase" ? CAPITAL_LABEL : phase.label,
       });
     } else if (phase.direction === "capital") {
       onChange({
         direction,
         frequency: "annual",
         endAge: phase.startAge,
-        label: phase.label === "Capital available" ? "New phase" : phase.label,
+        guaranteed: undefined,
+        label: phase.label === CAPITAL_LABEL ? "New phase" : phase.label,
       });
     } else {
       onChange({ direction });
@@ -647,28 +686,30 @@ function PhaseRow({
   }
 
   return (
-    <div className="rounded-md bg-background/60 p-2">
-      <div className="mb-1.5 flex items-center gap-1.5">
+    <div className="space-y-1.5 rounded-md bg-background/60 p-2">
+      <div className="flex items-center gap-1.5">
         <Input
           value={phase.label}
+          aria-label="Label"
           onChange={(e) => onChange({ label: e.target.value })}
-          className="h-6 flex-1 text-[11px]"
+          className={`h-8 flex-1 px-2 ${FIELD_TEXT}`}
           placeholder="Label"
         />
         <button
           type="button"
           onClick={onRemove}
-          className="shrink-0 px-1 text-xs text-muted-foreground"
+          className="h-8 w-8 shrink-0 rounded text-base text-muted-foreground hover:bg-muted"
           aria-label="Remove phase"
         >
-          x
+          ×
         </button>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+      <div className="grid grid-cols-2 items-center gap-1.5 text-xs">
         <select
           value={phase.direction}
+          aria-label="Type"
           onChange={(e) => changeDirection(e.target.value as ChartPhaseDirection)}
-          className="h-6 shrink-0 rounded border border-input bg-background px-1"
+          className={SELECT_CLASS}
         >
           {DIRECTIONS.map((d) => (
             <option key={d.value} value={d.value}>
@@ -676,34 +717,27 @@ function PhaseRow({
             </option>
           ))}
         </select>
-        <span className="shrink-0 text-muted-foreground">{isCapital ? "from age" : "age"}</span>
-        <AgeField value={phase.startAge} onChange={(startAge) => onChange({ startAge })} />
-        <span className="shrink-0 text-muted-foreground">to</span>
-        <AgeField
-          value={phase.endAge}
-          onChange={(endAge) => onChange({ endAge })}
-          disabled={!isCapital && phase.frequency === "lump-sum"}
-        />
-        <Input
-          type="text"
-          inputMode="decimal"
-          value={phase.amount}
-          onChange={(e) =>
-            onChange({ amount: Number(e.target.value.replace(/[^0-9.]/g, "")) || 0 })
-          }
-          className="h-6 w-24 text-[11px]"
-          placeholder="Amount"
-        />
-        {!isCapital && (
+        {isCapital ? (
+          <label className="flex items-center gap-1.5 text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={phase.guaranteed === true}
+              onChange={(e) => onChange({ guaranteed: e.target.checked })}
+              className="h-4 w-4"
+            />
+            Guaranteed by the insurer
+          </label>
+        ) : (
           <select
             value={phase.frequency}
+            aria-label="How often"
             onChange={(e) => {
               const frequency = e.target.value as ChartPhaseFrequency;
               onChange(
                 frequency === "lump-sum" ? { frequency, endAge: phase.startAge } : { frequency },
               );
             }}
-            className="h-6 shrink-0 rounded border border-input bg-background px-1"
+            className={SELECT_CLASS}
           >
             {FREQUENCIES.map((f) => (
               <option key={f.value} value={f.value}>
@@ -712,11 +746,28 @@ function PhaseRow({
             ))}
           </select>
         )}
+        <div className="flex items-center gap-1 text-muted-foreground">
+          <span className="shrink-0">{isCapital ? "From age" : "Age"}</span>
+          <AgeField
+            label="Start age"
+            value={phase.startAge}
+            onChange={(startAge) => onChange({ startAge })}
+          />
+          <span className="shrink-0">to</span>
+          <AgeField
+            label="End age"
+            value={phase.endAge}
+            onChange={(endAge) => onChange({ endAge })}
+            disabled={!isCapital && phase.frequency === "lump-sum"}
+          />
+        </div>
+        <AmountField value={phase.amount} onChange={(amount) => onChange({ amount })} />
       </div>
       {isCapital && (
-        <p className="mt-1 text-[10px] text-muted-foreground">
-          Cash the client could withdraw (the surrender or cash value). It is not counted as
-          received. Age 100 = for as long as the chart runs.
+        <p className="text-[10px] text-muted-foreground">
+          What the client would get if the policy were surrendered at this age, from the
+          insurer&apos;s policy illustration. It is not counted as received. Age 100 = for as long
+          as the chart runs.
         </p>
       )}
     </div>
@@ -729,18 +780,21 @@ function PhaseRow({
 export function BreakEvenNote({
   breakEven,
   capitalUsed,
+  capitalGuaranteed,
   paidAnything,
   receivedAnything,
 }: {
   breakEven: BreakEven;
   capitalUsed: boolean;
+  /** True only when every cash value shown is marked guaranteed by the insurer. */
+  capitalGuaranteed: boolean;
   paidAnything: boolean;
   receivedAnything: boolean;
 }) {
   // Nothing to compare when nothing is paid in, or when nothing at all comes back (e.g. term cover).
   if (!paidAnything || (!capitalUsed && !receivedAnything)) return null;
 
-  // Without capital the note only appears once payouts have caught up: a chart that was built
+  // Without a cash value the note only appears once payouts have caught up: a chart that was built
   // before this feature existed never gets a new negative sentence added to it.
   if (!capitalUsed) {
     if (breakEven.payoutsOnly == null) return null;
@@ -751,18 +805,28 @@ export function BreakEvenNote({
     );
   }
 
+  // The sentence says which kind of cash value it rests on. Anything not ticked "guaranteed" is
+  // described as illustrated, never as safe: investment-linked policies are not capital guaranteed.
+  const basis = capitalGuaranteed
+    ? "guaranteed cash value"
+    : "illustrated cash value (not guaranteed)";
   return (
     <div className="mt-1 space-y-0.5 text-center">
       <p className="text-xs font-semibold" style={{ color: LINE_VALUE }}>
         {breakEven.withCapital != null
-          ? `Break-even at age ${breakEven.withCapital}: capital available plus payouts received reach the total paid in.`
-          : "Capital available plus payouts received stay below the total paid in within this chart."}
+          ? `Break-even at age ${breakEven.withCapital}: ${basis} plus payouts received reach the total paid in.`
+          : `The ${basis} plus payouts received stay below the total paid in within this chart.`}
       </p>
       {breakEven.payoutsOnly != null && breakEven.payoutsOnly !== breakEven.withCapital && (
         <p className="text-[10px] text-muted-foreground">
           {`On payouts alone: age ${breakEven.payoutsOnly}.`}
         </p>
       )}
+      <p className="text-[9px] text-muted-foreground">
+        Cash values and payouts are as entered by the adviser from the insurer&apos;s policy
+        illustration. Values that are not guaranteed can be lower, and surrendering early may return
+        less than the premiums paid.
+      </p>
     </div>
   );
 }
@@ -780,7 +844,9 @@ function LineKey({ capitalUsed }: { capitalUsed: boolean }) {
   const items = [
     { color: LINE_PAID_IN, label: "Total paid in" },
     { color: LINE_RECEIVED, label: "Total received" },
-    ...(capitalUsed ? [{ color: LINE_VALUE, label: "Total value (capital + received)" }] : []),
+    ...(capitalUsed
+      ? [{ color: LINE_VALUE, label: "Total if surrendered (cash value + received)" }]
+      : []),
   ];
   return (
     <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[10px]">
@@ -939,7 +1005,7 @@ export function PolicyChartCompareSection({
                     yAxisId="right"
                     type="stepAfter"
                     dataKey="capital"
-                    name="Capital available (all shown)"
+                    name="Cash value (all shown)"
                     fill={LINE_VALUE}
                     fillOpacity={0.12}
                     stroke="none"
@@ -991,7 +1057,7 @@ export function PolicyChartCompareSection({
                     yAxisId="right"
                     type="linear"
                     dataKey="totalValue"
-                    name="Total value: capital + received (all shown)"
+                    name="Total if surrendered: cash value + received (all shown)"
                     stroke={LINE_VALUE}
                     strokeWidth={LINE_WIDTH}
                     dot={false}
@@ -1024,6 +1090,7 @@ export function PolicyChartCompareSection({
           <BreakEvenNote
             breakEven={breakEven}
             capitalUsed={capitalUsed}
+            capitalGuaranteed={allCapitalGuaranteed(activeCharts.flatMap((c) => c.phases))}
             paidAnything={(merged[merged.length - 1]?.cumulativeIn ?? 0) > 0}
             receivedAnything={(merged[merged.length - 1]?.cumulativeOut ?? 0) > 0}
           />

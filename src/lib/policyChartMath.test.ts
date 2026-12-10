@@ -5,6 +5,7 @@ import {
   withCumulative,
   hasCapital,
   capitalAtAge,
+  allCapitalGuaranteed,
   withCapital,
   findBreakEvenAge,
   computeBreakEven,
@@ -527,5 +528,28 @@ describe("findBreakEvenAge", () => {
     ];
     expect(findBreakEvenAge(pts)).toBeNull();
     expect(findBreakEvenAge([])).toBeNull();
+  });
+});
+
+describe("allCapitalGuaranteed", () => {
+  it("is false with no cash value at all", () => {
+    expect(allCapitalGuaranteed([premium3y, payout])).toBe(false);
+  });
+  it("is false by default, and while any cash value row is not ticked guaranteed", () => {
+    expect(allCapitalGuaranteed([capital33])).toBe(false);
+    expect(
+      allCapitalGuaranteed([
+        { ...capital33, guaranteed: true },
+        { ...capital33, id: "c2", startAge: 40 },
+      ]),
+    ).toBe(false);
+  });
+  it("is true only when every cash value row is ticked guaranteed", () => {
+    expect(
+      allCapitalGuaranteed([
+        { ...capital33, guaranteed: true },
+        { ...capital33, id: "c2", startAge: 40, guaranteed: true },
+      ]),
+    ).toBe(true);
   });
 });

@@ -103,6 +103,9 @@ const chartPhaseSchema = z.object({
   endAge: z.number().int().min(0).max(100),
   amount: z.number().min(0),
   frequency: z.enum(["monthly", "annual", "lump-sum"]),
+  // Only meaningful for "capital" (cash value) rows. Must be listed here: zod drops unknown keys,
+  // so without it the tick would silently vanish on save.
+  guaranteed: z.boolean().optional(),
 });
 
 const getChartPayloadSchema = z.object({

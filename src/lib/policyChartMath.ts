@@ -16,6 +16,8 @@ export type ChartPhaseFrequency = "monthly" | "annual" | "lump-sum";
 export type ChartPhaseDirection = "in" | "out" | "capital";
 
 export type ChartPhase = {
+  /** Only for "capital" (cash value) rows: true when the insurer guarantees that value. Unset = not guaranteed. */
+  guaranteed?: boolean;
   id: string;
   label: string;
   direction: ChartPhaseDirection;
@@ -255,4 +257,13 @@ export function computeBreakEven(
       bars.map((b) => ({ age: b.age, paidIn: b.cumulativeIn, value: b.cumulativeOut })),
     ),
   };
+}
+
+/**
+ * True only when there is at least one cash-value ("capital") entry and every one of them is marked
+ * guaranteed. Anything else is shown to the client as "illustrated, not guaranteed": the safe default.
+ */
+export function allCapitalGuaranteed(phases: ChartPhase[]): boolean {
+  const cap = phases.filter((p) => p.direction === "capital");
+  return cap.length > 0 && cap.every((p) => p.guaranteed === true);
 }
