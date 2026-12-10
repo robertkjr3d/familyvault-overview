@@ -7,7 +7,13 @@
 // with the same phase shape.
 
 export type ChartPhaseFrequency = "monthly" | "annual" | "lump-sum";
-export type ChartPhaseDirection = "in" | "out";
+// "in" and "out" are money flows (premiums paid, payouts received).
+// "capital" is NOT a flow: it is an amount the client could withdraw (cash in
+// hand if they cashed the policy in) from `startAge` up to and including
+// `endAge`. It is what Singapore illustrations call the (guaranteed or
+// projected) surrender / cash value. It never appears in the yearly Pay in /
+// Pay out bars; it only lifts the "Total value" line (see withCapital).
+export type ChartPhaseDirection = "in" | "out" | "capital";
 
 export type ChartPhase = {
   id: string;
@@ -31,20 +37,25 @@ export type YearlyBar = { age: number; in: number; out: number };
 export function expandPhasesToYearlyBars(phases: ChartPhase[]): YearlyBar[] {
   if (phases.length === 0) return [];
   const minAge = Math.min(...phases.map((p) => p.startAge));
+  // A "capital" phase only extends the age range to the age it starts at: its end age
+  // means "available until", and must not stretch the chart out to age 100.
   const maxAge = Math.max(
-    ...phases.map((p) => (p.frequency === "lump-sum" ? p.startAge : p.endAge)),
+    ...phases.map((p) =>
+      p.direction === "capital" || p.frequency === "lump-sum" ? p.startAge : p.endAge,
+    ),
   );
   const bars: YearlyBar[] = [];
   for (let age = minAge; age <= maxAge; age++) {
     let inAmt = 0;
     let outAmt = 0;
     for (const p of phases) {
+      if (p.direction === "capital") continue; // a value, not a flow: never in the bars
       const perYear = p.frequency === "monthly" ? p.amount * 12 : p.amount;
       const applies =
         p.frequency === "lump-sum" ? age === p.startAge : age >= p.startAge && age <= p.endAge;
       if (!applies) continue;
       if (p.direction === "in") inAmt += perYear;
-      else outAmt += perYear;
+      else if (p.direction === "out") outAmt += perYear;
     }
     bars.push({ age, in: inAmt, out: outAmt });
   }
@@ -159,4 +170,89 @@ export function withCumulative(bars: YearlyBar[]): YearlyBarWithCumulative[] {
     runningOut += b.out;
     return { ...b, cumulativeIn: runningIn, cumulativeOut: runningOut };
   });
+}
+
+// ============================================================
+// Capital available ("cash value if cashed in") and break-even
+// ============================================================
+
+/** True when the chart has at least one "capital available" entry. */
+export function hasCapital(phases: ChartPhase[]): boolean {
+  return phases.some((p) => p.direction === "capital");
+}
+
+// The capital the client could withdraw at a given age: the amount of the
+// capital entry that covers that age (startAge <= age <= endAge). If entries
+// overlap, the one that started latest wins, and on a tie the lower one in the
+// list wins - so the adviser can enter "110,000 from age 33" and later "150,000
+// from age 40" and the chart steps up, instead of the two adding together.
+// Returns 0 when no entry covers the age (e.g. before a lock-in period ends).
+export function capitalAtAge(phases: ChartPhase[], age: number): number {
+  let best: ChartPhase | null = null;
+  for (const p of phases) {
+    if (p.direction !== "capital") continue;
+    if (age < p.startAge || age > p.endAge) continue;
+    if (best === null || p.startAge >= best.startAge) best = p;
+  }
+  return best ? best.amount : 0;
+}
+
+export type YearlyBarWithValue = YearlyBarWithCumulative & {
+  /** Capital the client could withdraw at this age (0 before it becomes available). */
+  capital: number;
+  /** What the client would hold if they cashed in at this age: payouts received so far + capital. */
+  totalValue: number;
+};
+
+// Adds the capital and the "total value" (cumulative payouts received +
+// capital available) to each bar. With no capital entries, capital is 0 and
+// totalValue equals cumulativeOut, so charts without capital look the same as
+// before.
+export function withCapital(
+  bars: YearlyBarWithCumulative[],
+  phases: ChartPhase[],
+): YearlyBarWithValue[] {
+  return bars.map((b) => {
+    const capital = capitalAtAge(phases, b.age);
+    return { ...b, capital, totalValue: b.cumulativeOut + capital };
+  });
+}
+
+// The break-even age: the age from which what the client holds (`value`) is at
+// least what they have paid in (`paidIn`) and stays that way to the end of the
+// chart. "Stays" matters: if premiums are still being paid after a value
+// first catches up, an early crossing that is lost again would be a
+// misleading thing to show a client. Ages before any premium was paid never
+// count. Returns null when the value is still below what was paid at the last
+// age shown (or when nothing was paid in).
+export function findBreakEvenAge(
+  points: { age: number; paidIn: number; value: number }[],
+): number | null {
+  let result: number | null = null;
+  for (let i = points.length - 1; i >= 0; i--) {
+    const pt = points[i];
+    if (pt.paidIn > 0 && pt.value >= pt.paidIn) result = pt.age;
+    else break;
+  }
+  return result;
+}
+
+export type BreakEven = {
+  /** Break-even counting payouts received AND capital available (null: not reached in the chart). */
+  withCapital: number | null;
+  /** Break-even counting payouts received only (null: not reached in the chart). */
+  payoutsOnly: number | null;
+};
+
+export function computeBreakEven(
+  bars: { age: number; cumulativeIn: number; cumulativeOut: number; totalValue: number }[],
+): BreakEven {
+  return {
+    withCapital: findBreakEvenAge(
+      bars.map((b) => ({ age: b.age, paidIn: b.cumulativeIn, value: b.totalValue })),
+    ),
+    payoutsOnly: findBreakEvenAge(
+      bars.map((b) => ({ age: b.age, paidIn: b.cumulativeIn, value: b.cumulativeOut })),
+    ),
+  };
 }

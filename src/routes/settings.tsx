@@ -6,8 +6,9 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useMembers } from "@/hooks/useMembers";
 import { useAppStore } from "@/lib/store";
-import { Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { SaveButton } from "@/components/SaveButton";
+import { PlannedEventEditRow, type PlannedEvent } from "@/components/PlannedEventEditRow";
 import { sameAsSaved } from "@/lib/settingsDirty";
 import { fmtMoney, fmtDate, convertToSgd } from "@/lib/format";
 import { unlinkedMortgageProperties } from "@/lib/netWorthMath";
@@ -1074,8 +1075,7 @@ function SettingsPageInner() {
   // "Has the person typed something different from what is saved?" per block.
   // Drives the grey/active Save buttons and the leave-page warning.
   const familyDirty = familyName !== "" && familyName !== (settings?.family_name ?? "");
-  const householdNameDirty =
-    !!householdName && householdNameInput.trim() !== householdName.trim();
+  const householdNameDirty = !!householdName && householdNameInput.trim() !== householdName.trim();
   const financesDirty =
     !sameAsSaved(monthlyIncome, settings?.monthly_income, 0) ||
     !sameAsSaved(monthlyExpenses, settings?.monthly_expenses, 0);
@@ -1785,14 +1785,6 @@ function SettingsPageInner() {
 
 // ── Planned Events ─────────────────────────────────────────────────────────────
 
-type PlannedEvent = {
-  id: string;
-  label: string;
-  year: number;
-  amount: number;
-  type: "inflow" | "outflow";
-};
-
 function PlannedEvents({
   householdId,
   currency,
@@ -1806,6 +1798,7 @@ function PlannedEvents({
   const [amount, setAmount] = useState<string>("");
   const [type, setType] = useState<"inflow" | "outflow">("outflow");
   const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const { data: events = [] } = useQuery({
     queryKey: ["planned_events", householdId],
@@ -1843,6 +1836,33 @@ function PlannedEvents({
     qc.invalidateQueries({ queryKey: ["planned_events", householdId] });
     qc.invalidateQueries({ queryKey: ["planned_events_chart", householdId] });
     toast.success("Event added");
+  }
+
+  // Saves changes to an existing event. Returns true when it worked, so the row can close.
+  // A blocked update (no permission) changes zero rows without an error, so that is checked too,
+  // the same way deleteEvent below does it.
+  async function updateEvent(
+    id: string,
+    values: { label: string; year: number; amount: number; type: "inflow" | "outflow" },
+  ): Promise<boolean> {
+    const { data, error } = await supabase
+      .from("planned_cashflow_events" as any)
+      .update(values)
+      .eq("id", id)
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      toast.error("Could not save changes.");
+      return false;
+    }
+    if (!data) {
+      toast.error("Nothing was changed — you may not have permission to edit this.");
+      return false;
+    }
+    qc.invalidateQueries({ queryKey: ["planned_events", householdId] });
+    qc.invalidateQueries({ queryKey: ["planned_events_chart", householdId] });
+    toast.success("Event updated");
+    return true;
   }
 
   async function deleteEvent(id: string) {
@@ -1917,6 +1937,20 @@ function PlannedEvents({
       {events.length > 0 && (
         <ul className="mt-3 divide-y divide-border">
           {events.map((e) => {
+            if (editingId === e.id) {
+              return (
+                <PlannedEventEditRow
+                  key={e.id}
+                  event={e}
+                  currency={currency}
+                  onCancel={() => setEditingId(null)}
+                  onSave={async (values) => {
+                    const ok = await updateEvent(e.id, values);
+                    if (ok) setEditingId(null);
+                  }}
+                />
+              );
+            }
             const typeColor = e.type === "inflow" ? "text-settled" : "text-urgent";
             const typeSign = e.type === "inflow" ? "+" : "-";
             return (
@@ -1929,6 +1963,13 @@ function PlannedEvents({
                   {typeSign}
                   {currency} {Number(e.amount).toLocaleString()}
                 </span>
+                <button
+                  onClick={() => setEditingId(e.id)}
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
+                  aria-label="Edit"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
                 <button
                   onClick={() => deleteEvent(e.id)}
                   className="shrink-0 text-urgent opacity-70 hover:opacity-100"

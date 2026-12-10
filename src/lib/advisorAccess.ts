@@ -96,7 +96,9 @@ const deleteNotePayloadSchema = z.object({
 const chartPhaseSchema = z.object({
   id: z.string(),
   label: z.string().trim().min(1).max(60),
-  direction: z.enum(["in", "out"]),
+  // "capital" = an amount the client could withdraw from startAge to endAge (not a flow);
+  // older saved charts only ever contain "in" and "out", which stay valid.
+  direction: z.enum(["in", "out", "capital"]),
   startAge: z.number().int().min(0).max(100),
   endAge: z.number().int().min(0).max(100),
   amount: z.number().min(0),

@@ -3,6 +3,11 @@ import {
   expandPhasesToYearlyBars,
   buildDefaultPhases,
   withCumulative,
+  hasCapital,
+  capitalAtAge,
+  withCapital,
+  findBreakEvenAge,
+  computeBreakEven,
   type ChartPhase,
 } from "./policyChartMath";
 
@@ -371,5 +376,156 @@ describe("withCumulative", () => {
     ];
     const result = withCumulative(expandPhasesToYearlyBars(phases));
     expect(result[0]).toEqual({ age: 30, in: 1000, out: 0, cumulativeIn: 1000, cumulativeOut: 0 });
+  });
+});
+
+// ── Capital available ("cash value if cashed in") and break-even ──────────────
+
+const premium3y: ChartPhase = {
+  id: "p",
+  label: "Premium",
+  direction: "in",
+  startAge: 30,
+  endAge: 32,
+  amount: 10000,
+  frequency: "annual",
+};
+const payout: ChartPhase = {
+  id: "o",
+  label: "Payout",
+  direction: "out",
+  startAge: 33,
+  endAge: 40,
+  amount: 2000,
+  frequency: "annual",
+};
+const capital33: ChartPhase = {
+  id: "c",
+  label: "Capital available",
+  direction: "capital",
+  startAge: 33,
+  endAge: 100,
+  amount: 30000,
+  frequency: "lump-sum",
+};
+
+describe("capital phases in expandPhasesToYearlyBars", () => {
+  it("never adds capital to the Pay in / Pay out bars", () => {
+    const withoutCapital = expandPhasesToYearlyBars([premium3y, payout]);
+    const withCap = expandPhasesToYearlyBars([premium3y, payout, capital33]);
+    expect(withCap).toEqual(withoutCapital);
+  });
+
+  it("does not stretch the chart out to the capital's end age", () => {
+    const bars = expandPhasesToYearlyBars([premium3y, payout, capital33]);
+    expect(bars[bars.length - 1].age).toBe(40);
+  });
+
+  it("does extend the chart to the age capital starts at, if that is later than everything else", () => {
+    const late = { ...capital33, startAge: 45 };
+    const bars = expandPhasesToYearlyBars([premium3y, payout, late]);
+    expect(bars[bars.length - 1].age).toBe(45);
+  });
+
+  it("leaves charts that have no capital exactly as before", () => {
+    expect(hasCapital([premium3y, payout])).toBe(false);
+    expect(hasCapital([premium3y, payout, capital33])).toBe(true);
+  });
+});
+
+describe("capitalAtAge", () => {
+  it("is 0 until the capital becomes available (a lock-in period)", () => {
+    expect(capitalAtAge([capital33], 32)).toBe(0);
+    expect(capitalAtAge([capital33], 33)).toBe(30000);
+    expect(capitalAtAge([capital33], 80)).toBe(30000);
+  });
+
+  it("stops after the end age", () => {
+    const ends = { ...capital33, endAge: 39 };
+    expect(capitalAtAge([ends], 39)).toBe(30000);
+    expect(capitalAtAge([ends], 40)).toBe(0);
+  });
+
+  it("steps up to a later entry instead of adding the two together", () => {
+    const later = { ...capital33, id: "c2", startAge: 40, amount: 45000 };
+    expect(capitalAtAge([capital33, later], 39)).toBe(30000);
+    expect(capitalAtAge([capital33, later], 40)).toBe(45000);
+    expect(capitalAtAge([later, capital33], 40)).toBe(45000); // list order does not matter
+  });
+
+  it("ignores pay in and pay out phases", () => {
+    expect(capitalAtAge([premium3y, payout], 35)).toBe(0);
+  });
+});
+
+describe("withCapital and break-even (the 3-year plan example)", () => {
+  const phases = [premium3y, payout, capital33];
+  const rows = withCapital(withCumulative(expandPhasesToYearlyBars(phases)), phases);
+
+  it("total value = payouts received so far + capital available", () => {
+    const at32 = rows.find((r) => r.age === 32)!;
+    const at33 = rows.find((r) => r.age === 33)!;
+    const at34 = rows.find((r) => r.age === 34)!;
+    expect(at32.totalValue).toBe(0); // premiums still being paid, capital locked in
+    expect(at33.totalValue).toBe(2000 + 30000);
+    expect(at34.totalValue).toBe(4000 + 30000);
+  });
+
+  it("breaks even the year the capital becomes available, not decades later", () => {
+    const be = computeBreakEven(rows);
+    expect(be.withCapital).toBe(33);
+    // Payouts alone (2,000 a year) only catch up with the 30,000 paid in at age 48, after the chart ends at 40.
+    expect(be.payoutsOnly).toBeNull();
+  });
+
+  it("with no capital, total value equals payouts received and nothing changes", () => {
+    const plain = withCapital(withCumulative(expandPhasesToYearlyBars([premium3y, payout])), [
+      premium3y,
+      payout,
+    ]);
+    for (const r of plain) {
+      expect(r.capital).toBe(0);
+      expect(r.totalValue).toBe(r.cumulativeOut);
+    }
+  });
+});
+
+describe("findBreakEvenAge", () => {
+  it("returns the first age from which value stays at or above what was paid in", () => {
+    const pts = [
+      { age: 30, paidIn: 10, value: 0 },
+      { age: 31, paidIn: 20, value: 5 },
+      { age: 32, paidIn: 20, value: 20 },
+      { age: 33, paidIn: 20, value: 25 },
+    ];
+    expect(findBreakEvenAge(pts)).toBe(32);
+  });
+
+  it("ignores an early crossing that is lost again (premiums still being paid)", () => {
+    const pts = [
+      { age: 30, paidIn: 10, value: 10 }, // equal here...
+      { age: 31, paidIn: 20, value: 12 }, // ...but behind again
+      { age: 32, paidIn: 20, value: 25 },
+    ];
+    expect(findBreakEvenAge(pts)).toBe(32);
+  });
+
+  it("is null when the last age shown is still below what was paid in", () => {
+    expect(
+      findBreakEvenAge([
+        { age: 30, paidIn: 10, value: 4 },
+        { age: 31, paidIn: 10, value: 9 },
+      ]),
+    ).toBeNull();
+  });
+
+  it("never counts ages before anything was paid in, or a chart with nothing paid in", () => {
+    expect(findBreakEvenAge([{ age: 30, paidIn: 0, value: 50 }])).toBeNull();
+    const pts = [
+      { age: 20, paidIn: 0, value: 50 },
+      { age: 30, paidIn: 10, value: 5 },
+    ];
+    expect(findBreakEvenAge(pts)).toBeNull();
+    expect(findBreakEvenAge([])).toBeNull();
   });
 });

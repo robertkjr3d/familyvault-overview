@@ -1,11 +1,13 @@
 import { useState, useMemo } from "react";
 import { ChevronDown, ChevronUp, LineChart as LineChartIcon, X } from "lucide-react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"; 
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ComposedChart,
+  Area,
   Bar,
   Line,
+  ReferenceLine,
   XAxis,
   YAxis,
   Tooltip,
@@ -23,6 +25,11 @@ import {
   expandPhasesToYearlyBars,
   buildDefaultPhases,
   withCumulative,
+  withCapital,
+  computeBreakEven,
+  hasCapital,
+  capitalAtAge,
+  type BreakEven,
   type ChartPhase,
   type ChartPhaseDirection,
   type ChartPhaseFrequency,
@@ -42,6 +49,9 @@ export type AdvisorPolicyChartSummary = {
   updatedAt: string;
 };
 
+// Colours are chosen to stay away from the three running-total line colours below (magenta,
+// teal, blue), so a policy's bars are never mistaken for a total line. With more than 6
+// policies the colours repeat.
 // Each policy in the compare view gets a {dark, light} pair from the same
 // hue — dark for "pay in", light for "pay out" — rather than one color at
 // two opacities. Opacity-only differentiation (the first version of this)
@@ -49,15 +59,22 @@ export type AdvisorPolicyChartSummary = {
 // direct user feedback — distinct lightness values are unambiguous even
 // on a washed-out display, which opacity alone isn't.
 const CHART_COLOR_PAIRS: { dark: string; light: string }[] = [
-  { dark: "#1d4ed8", light: "#93c5fd" }, // blue
   { dark: "#b91c1c", light: "#fca5a5" }, // red
-  { dark: "#15803d", light: "#86efac" }, // green
   { dark: "#b45309", light: "#fcd34d" }, // amber
-  { dark: "#6d28d9", light: "#c4b5fd" }, // purple
-  { dark: "#0e7490", light: "#67e8f9" }, // cyan
-  { dark: "#be185d", light: "#f9a8d4" }, // pink
+  { dark: "#15803d", light: "#86efac" }, // green
+  { dark: "#7c2d12", light: "#fdba74" }, // brown / orange
   { dark: "#4d7c0f", light: "#bef264" }, // lime
+  { dark: "#334155", light: "#cbd5e1" }, // slate
 ];
+
+// The running-total lines (single chart and consolidated chart share these). They sit on top
+// of the yearly bars, so they must be dark and bold, and must not look like the bars: the
+// bars are red (pay in) and green (pay out), so the lines use magenta and teal, which are
+// different hues. The third line is the "if cashed in" total (capital + payouts received).
+const LINE_PAID_IN = "#c026d3"; // magenta
+const LINE_RECEIVED = "#0d9488"; // teal
+const LINE_VALUE = "#2563eb"; // blue
+const LINE_WIDTH = 3;
 
 // Abbreviates large axis values (70000 -> "70k", 1250000 -> "1.25M") so the
 // y-axis never gets clipped for realistic premium/payout figures — the
@@ -86,7 +103,7 @@ function validatePhases(phases: ChartPhase[]): string | null {
     if (p.startAge < 0 || p.startAge > 100 || p.endAge < 0 || p.endAge > 100) {
       return `"${p.label}" has an age outside 0-100 - check the start/end age.`;
     }
-    if (p.endAge < p.startAge && p.frequency !== "lump-sum") {
+    if (p.endAge < p.startAge && (p.frequency !== "lump-sum" || p.direction === "capital")) {
       return `"${p.label}"'s end age is before its start age.`;
     }
   }
@@ -277,7 +294,14 @@ function PolicyChartEditor({
       toast.error(err instanceof Error ? err.message : "Unable to remove chart."),
   });
 
-  const bars = useMemo(() => withCumulative(expandPhasesToYearlyBars(phases ?? [])), [phases]);
+  // One row per age: yearly bars + running totals + (when the adviser entered any) the capital
+  // the client could withdraw and the "total value if cashed in".
+  const bars = useMemo(
+    () => withCapital(withCumulative(expandPhasesToYearlyBars(phases ?? [])), phases ?? []),
+    [phases],
+  );
+  const capitalUsed = hasCapital(phases ?? []);
+  const breakEven = useMemo(() => computeBreakEven(bars), [bars]);
 
   // A clear way to close the panel, shown whether it is loading or ready.
   const closeButton = (
@@ -324,6 +348,27 @@ function PolicyChartEditor({
         frequency: "annual",
       },
     ]);
+  }
+  // "Capital available" starts the year after the last premium (e.g. a 3-year premium term
+  // starting at 30 -> from 33), and stays available to the end unless the adviser changes it.
+  function addCapital() {
+    setPhases((prev) => {
+      const list = prev ?? [];
+      const premiumEnds = list.filter((p) => p.direction === "in").map((p) => p.endAge);
+      const startAge = premiumEnds.length > 0 ? Math.min(100, Math.max(...premiumEnds) + 1) : 30;
+      return [
+        ...list,
+        {
+          id: newPhaseId(),
+          label: "Capital available",
+          direction: "capital",
+          startAge,
+          endAge: 100,
+          amount: 0,
+          frequency: "lump-sum",
+        },
+      ];
+    });
   }
   function handleSave() {
     const problem = validatePhases(phases ?? []);
@@ -385,6 +430,18 @@ function PolicyChartEditor({
                   labelFormatter={(age) => `Age ${age}`}
                 />
                 <Legend verticalAlign="bottom" align="center" wrapperStyle={{ fontSize: 10 }} />
+                {capitalUsed && (
+                  <Area
+                    yAxisId="right"
+                    type="stepAfter"
+                    dataKey="capital"
+                    name="Capital available"
+                    fill={LINE_VALUE}
+                    fillOpacity={0.12}
+                    stroke="none"
+                    activeDot={false}
+                  />
+                )}
                 <Bar yAxisId="left" dataKey="in" name="Pay in" fill="#b91c1c" />
                 <Bar yAxisId="left" dataKey="out" name="Pay out" fill="#15803d" />
                 <Line
@@ -392,8 +449,8 @@ function PolicyChartEditor({
                   type="linear"
                   dataKey="cumulativeIn"
                   name="Total paid in"
-                  stroke="#f9a8d4"
-                  strokeWidth={2}
+                  stroke={LINE_PAID_IN}
+                  strokeWidth={LINE_WIDTH}
                   dot={false}
                 />
                 <Line
@@ -401,14 +458,50 @@ function PolicyChartEditor({
                   type="linear"
                   dataKey="cumulativeOut"
                   name="Total received"
-                  stroke="#86efac"
-                  strokeWidth={2}
+                  stroke={LINE_RECEIVED}
+                  strokeWidth={LINE_WIDTH}
                   dot={false}
                 />
+                {capitalUsed && (
+                  <Line
+                    yAxisId="right"
+                    type="linear"
+                    dataKey="totalValue"
+                    name="Total value (capital + received)"
+                    stroke={LINE_VALUE}
+                    strokeWidth={LINE_WIDTH}
+                    dot={false}
+                  />
+                )}
+                {(capitalUsed ? breakEven.withCapital : breakEven.payoutsOnly) != null && (
+                  <ReferenceLine
+                    yAxisId="right"
+                    x={(capitalUsed ? breakEven.withCapital : breakEven.payoutsOnly) as number}
+                    stroke={LINE_VALUE}
+                    strokeDasharray="4 3"
+                    label={{
+                      value: `Break-even age ${capitalUsed ? breakEven.withCapital : breakEven.payoutsOnly}`,
+                      position: breakEvenLabelPosition(
+                        (capitalUsed ? breakEven.withCapital : breakEven.payoutsOnly) as number,
+                        bars[0].age,
+                        bars[bars.length - 1].age,
+                      ),
+                      fontSize: 10,
+                      fontWeight: 700,
+                      fill: LINE_VALUE,
+                    }}
+                  />
+                )}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
           <p className="text-center text-[9px] text-muted-foreground">Age</p>
+          <BreakEvenNote
+            breakEven={breakEven}
+            capitalUsed={capitalUsed}
+            paidAnything={(bars[bars.length - 1]?.cumulativeIn ?? 0) > 0}
+            receivedAnything={(bars[bars.length - 1]?.cumulativeOut ?? 0) > 0}
+          />
         </div>
       )}
 
@@ -431,15 +524,26 @@ function PolicyChartEditor({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 px-2 text-xs"
-          onClick={addPhase}
-        >
-          + Add phase
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-xs"
+            onClick={addPhase}
+          >
+            + Add phase
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-xs"
+            onClick={addCapital}
+          >
+            + Capital available
+          </Button>
+        </div>
         <div className="flex gap-2">
           {data?.chart && (
             <Button
@@ -471,6 +575,7 @@ function PolicyChartEditor({
 const DIRECTIONS: { value: ChartPhaseDirection; label: string }[] = [
   { value: "in", label: "Pay in" },
   { value: "out", label: "Pay out" },
+  { value: "capital", label: "Capital available" },
 ];
 const FREQUENCIES: { value: ChartPhaseFrequency; label: string }[] = [
   { value: "annual", label: "Per year" },
@@ -516,6 +621,31 @@ function PhaseRow({
   onChange: (patch: Partial<ChartPhase>) => void;
   onRemove: () => void;
 }) {
+  const isCapital = phase.direction === "capital";
+
+  // Switching a row to or from "Capital available" also resets the fields that mean something
+  // different for it: capital is a single amount available from one age to another (to 100 =
+  // for as long as the chart runs), never a monthly or yearly flow.
+  function changeDirection(direction: ChartPhaseDirection) {
+    if (direction === "capital") {
+      onChange({
+        direction,
+        frequency: "lump-sum",
+        endAge: 100,
+        label: phase.label === "New phase" ? "Capital available" : phase.label,
+      });
+    } else if (phase.direction === "capital") {
+      onChange({
+        direction,
+        frequency: "annual",
+        endAge: phase.startAge,
+        label: phase.label === "Capital available" ? "New phase" : phase.label,
+      });
+    } else {
+      onChange({ direction });
+    }
+  }
+
   return (
     <div className="rounded-md bg-background/60 p-2">
       <div className="mb-1.5 flex items-center gap-1.5">
@@ -537,7 +667,7 @@ function PhaseRow({
       <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
         <select
           value={phase.direction}
-          onChange={(e) => onChange({ direction: e.target.value as ChartPhaseDirection })}
+          onChange={(e) => changeDirection(e.target.value as ChartPhaseDirection)}
           className="h-6 shrink-0 rounded border border-input bg-background px-1"
         >
           {DIRECTIONS.map((d) => (
@@ -546,13 +676,13 @@ function PhaseRow({
             </option>
           ))}
         </select>
-        <span className="shrink-0 text-muted-foreground">age</span>
+        <span className="shrink-0 text-muted-foreground">{isCapital ? "from age" : "age"}</span>
         <AgeField value={phase.startAge} onChange={(startAge) => onChange({ startAge })} />
         <span className="shrink-0 text-muted-foreground">to</span>
         <AgeField
           value={phase.endAge}
           onChange={(endAge) => onChange({ endAge })}
-          disabled={phase.frequency === "lump-sum"}
+          disabled={!isCapital && phase.frequency === "lump-sum"}
         />
         <Input
           type="text"
@@ -564,23 +694,106 @@ function PhaseRow({
           className="h-6 w-24 text-[11px]"
           placeholder="Amount"
         />
-        <select
-          value={phase.frequency}
-          onChange={(e) => {
-            const frequency = e.target.value as ChartPhaseFrequency;
-            onChange(
-              frequency === "lump-sum" ? { frequency, endAge: phase.startAge } : { frequency },
-            );
-          }}
-          className="h-6 shrink-0 rounded border border-input bg-background px-1"
-        >
-          {FREQUENCIES.map((f) => (
-            <option key={f.value} value={f.value}>
-              {f.label}
-            </option>
-          ))}
-        </select>
+        {!isCapital && (
+          <select
+            value={phase.frequency}
+            onChange={(e) => {
+              const frequency = e.target.value as ChartPhaseFrequency;
+              onChange(
+                frequency === "lump-sum" ? { frequency, endAge: phase.startAge } : { frequency },
+              );
+            }}
+            className="h-6 shrink-0 rounded border border-input bg-background px-1"
+          >
+            {FREQUENCIES.map((f) => (
+              <option key={f.value} value={f.value}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
+      {isCapital && (
+        <p className="mt-1 text-[10px] text-muted-foreground">
+          Cash the client could withdraw (the surrender or cash value). It is not counted as
+          received. Age 100 = for as long as the chart runs.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// Break-even sentence and the key for the running-total lines
+// ============================================================
+export function BreakEvenNote({
+  breakEven,
+  capitalUsed,
+  paidAnything,
+  receivedAnything,
+}: {
+  breakEven: BreakEven;
+  capitalUsed: boolean;
+  paidAnything: boolean;
+  receivedAnything: boolean;
+}) {
+  // Nothing to compare when nothing is paid in, or when nothing at all comes back (e.g. term cover).
+  if (!paidAnything || (!capitalUsed && !receivedAnything)) return null;
+
+  // Without capital the note only appears once payouts have caught up: a chart that was built
+  // before this feature existed never gets a new negative sentence added to it.
+  if (!capitalUsed) {
+    if (breakEven.payoutsOnly == null) return null;
+    return (
+      <p className="mt-1 text-center text-xs font-semibold" style={{ color: LINE_VALUE }}>
+        {`Break-even at age ${breakEven.payoutsOnly}: payouts received reach the total paid in.`}
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-1 space-y-0.5 text-center">
+      <p className="text-xs font-semibold" style={{ color: LINE_VALUE }}>
+        {breakEven.withCapital != null
+          ? `Break-even at age ${breakEven.withCapital}: capital available plus payouts received reach the total paid in.`
+          : "Capital available plus payouts received stay below the total paid in within this chart."}
+      </p>
+      {breakEven.payoutsOnly != null && breakEven.payoutsOnly !== breakEven.withCapital && (
+        <p className="text-[10px] text-muted-foreground">
+          {`On payouts alone: age ${breakEven.payoutsOnly}.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// Which side of the dashed break-even line its label goes on: to the right when the line is in
+// the first half of the chart (so the label is not squeezed against the axis), else to the left.
+function breakEvenLabelPosition(age: number, firstAge: number, lastAge: number) {
+  const ratio = lastAge > firstAge ? (age - firstAge) / (lastAge - firstAge) : 0;
+  return ratio < 0.5 ? ("insideTopLeft" as const) : ("insideTopRight" as const);
+}
+
+// The consolidated chart has no built-in legend (each policy has its own bar colours), so the
+// running-total lines get this small key, otherwise nothing says what the three lines are.
+function LineKey({ capitalUsed }: { capitalUsed: boolean }) {
+  const items = [
+    { color: LINE_PAID_IN, label: "Total paid in" },
+    { color: LINE_RECEIVED, label: "Total received" },
+    ...(capitalUsed ? [{ color: LINE_VALUE, label: "Total value (capital + received)" }] : []),
+  ];
+  return (
+    <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[10px]">
+      {items.map((i) => (
+        <span key={i.label} className="flex items-center gap-1.5">
+          <span
+            className="inline-block h-[3px] w-5 rounded-full"
+            style={{ background: i.color }}
+            aria-hidden="true"
+          />
+          {i.label}
+        </span>
+      ))}
     </div>
   );
 }
@@ -650,8 +863,24 @@ export function PolicyChartCompareSection({
     runningOut += ageTotalOut;
     row.cumulativeIn = runningIn;
     row.cumulativeOut = runningOut;
+    // Capital the client could withdraw across every displayed policy at this age, and what
+    // they would hold in total if they cashed everything in (payouts received + that capital).
+    let ageCapital = 0;
+    for (const c of activeCharts) ageCapital += capitalAtAge(c.phases, age);
+    row.capital = ageCapital;
+    row.totalValue = runningOut + ageCapital;
     return row;
   });
+  const capitalUsed = activeCharts.some((c) => hasCapital(c.phases));
+  const breakEven = computeBreakEven(
+    merged.map((r) => ({
+      age: r.age,
+      cumulativeIn: r.cumulativeIn,
+      cumulativeOut: r.cumulativeOut,
+      totalValue: r.totalValue,
+    })),
+  );
+  const breakEvenAge = capitalUsed ? breakEven.withCapital : breakEven.payoutsOnly;
 
   return (
     <section className="mb-4 rounded-2xl border border-border bg-card p-4">
@@ -705,6 +934,18 @@ export function PolicyChartCompareSection({
                   formatter={(v: number) => fmtMoney(v, undefined)}
                   labelFormatter={(age) => `Age ${age}`}
                 />
+                {capitalUsed && (
+                  <Area
+                    yAxisId="right"
+                    type="stepAfter"
+                    dataKey="capital"
+                    name="Capital available (all shown)"
+                    fill={LINE_VALUE}
+                    fillOpacity={0.12}
+                    stroke="none"
+                    activeDot={false}
+                  />
+                )}
                 {activeCharts.map((c) => {
                   const pair = colorByChartId.get(c.id)!;
                   return [
@@ -724,16 +965,16 @@ export function PolicyChartCompareSection({
                     />,
                   ];
                 })}
-                {/* Combined totals across every displayed policy — fixed pink/green, distinct from
-                    each policy's own color pair above, since these represent the sum of all of
-                    them together, not any one policy. */}
+                {/* Combined totals across every displayed policy — fixed magenta/teal/blue, distinct
+                    from each policy's own color pair above, since these represent the sum of all
+                    of them together, not any one policy. */}
                 <Line
                   yAxisId="right"
                   type="linear"
                   dataKey="cumulativeIn"
                   name="Total paid in (all shown)"
-                  stroke="#f9a8d4"
-                  strokeWidth={2}
+                  stroke={LINE_PAID_IN}
+                  strokeWidth={LINE_WIDTH}
                   dot={false}
                 />
                 <Line
@@ -741,14 +982,51 @@ export function PolicyChartCompareSection({
                   type="linear"
                   dataKey="cumulativeOut"
                   name="Total received (all shown)"
-                  stroke="#86efac"
-                  strokeWidth={2}
+                  stroke={LINE_RECEIVED}
+                  strokeWidth={LINE_WIDTH}
                   dot={false}
                 />
+                {capitalUsed && (
+                  <Line
+                    yAxisId="right"
+                    type="linear"
+                    dataKey="totalValue"
+                    name="Total value: capital + received (all shown)"
+                    stroke={LINE_VALUE}
+                    strokeWidth={LINE_WIDTH}
+                    dot={false}
+                  />
+                )}
+                {breakEvenAge != null && (
+                  <ReferenceLine
+                    yAxisId="right"
+                    x={breakEvenAge}
+                    stroke={LINE_VALUE}
+                    strokeDasharray="4 3"
+                    label={{
+                      value: `Break-even age ${breakEvenAge}`,
+                      position: breakEvenLabelPosition(
+                        breakEvenAge,
+                        merged[0].age,
+                        merged[merged.length - 1].age,
+                      ),
+                      fontSize: 10,
+                      fontWeight: 700,
+                      fill: LINE_VALUE,
+                    }}
+                  />
+                )}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
           <p className="text-center text-[9px] text-muted-foreground">Age</p>
+          <LineKey capitalUsed={capitalUsed} />
+          <BreakEvenNote
+            breakEven={breakEven}
+            capitalUsed={capitalUsed}
+            paidAnything={(merged[merged.length - 1]?.cumulativeIn ?? 0) > 0}
+            receivedAnything={(merged[merged.length - 1]?.cumulativeOut ?? 0) > 0}
+          />
           {activeCharts.length > 1 && (
             <div className="mt-2 grid grid-cols-2 gap-x-4 text-[10px]">
               <div className="space-y-1">
