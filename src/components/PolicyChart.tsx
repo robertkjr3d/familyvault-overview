@@ -13,7 +13,6 @@ import {
   Tooltip,
   CartesianGrid,
   ResponsiveContainer,
-  Legend,
 } from "recharts";
 import {
   getAdvisorPolicyChart,
@@ -414,7 +413,12 @@ function PolicyChartEditor({
                 barGap={0}
               >
                 <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                <XAxis dataKey="age" tick={{ fontSize: 10, fill: "var(--color-chart-axis)" }} />
+                <XAxis
+                  dataKey="age"
+                  ticks={ageTicks(bars.map((b) => b.age))}
+                  interval={0}
+                  tick={{ fontSize: 10, fill: "var(--color-chart-axis)" }}
+                />
                 <YAxis
                   yAxisId="left"
                   tick={{ fontSize: 10, fill: "var(--color-chart-axis)" }}
@@ -432,11 +436,7 @@ function PolicyChartEditor({
                   width={44}
                   tickFormatter={tickAbbrev}
                 />
-                <Tooltip
-                  formatter={(v: number) => fmtMoney(v, undefined)}
-                  labelFormatter={(age) => `Age ${age}`}
-                />
-                <Legend verticalAlign="bottom" align="center" wrapperStyle={{ fontSize: 10 }} />
+                <Tooltip content={<ChartTooltip capitalUsed={capitalUsed} />} />
                 {capitalUsed && (
                   <Area
                     yAxisId="right"
@@ -503,6 +503,7 @@ function PolicyChartEditor({
             </ResponsiveContainer>
           </div>
           <p className="text-center text-[9px] text-muted-foreground">Age</p>
+          <ChartKey capitalUsed={capitalUsed} showBars />
           <BreakEvenNote
             breakEven={breakEven}
             capitalUsed={capitalUsed}
@@ -799,33 +800,34 @@ export function BreakEvenNote({
   if (!capitalUsed) {
     if (breakEven.payoutsOnly == null) return null;
     return (
-      <p className="mt-1 text-center text-xs font-semibold" style={{ color: LINE_VALUE }}>
-        {`Break-even at age ${breakEven.payoutsOnly}: payouts received reach the total paid in.`}
+      <p className="mt-2 text-center text-xs font-semibold" style={{ color: LINE_VALUE }}>
+        {`Payouts catch up with the total paid in at about age ${breakEven.payoutsOnly}.`}
       </p>
     );
   }
 
-  // The sentence says which kind of cash value it rests on. Anything not ticked "guaranteed" is
-  // described as illustrated, never as safe: investment-linked policies are not capital guaranteed.
+  // Short on purpose: one headline, one line saying what it rests on, one small warning. The
+  // basis is always stated and never implies safety: investment-linked policies are not capital
+  // guaranteed, so anything not ticked "guaranteed" is called illustrated.
   const basis = capitalGuaranteed
-    ? "guaranteed cash value"
-    : "illustrated cash value (not guaranteed)";
+    ? "Based on guaranteed cash value."
+    : "Based on illustrated cash value (not guaranteed).";
   return (
-    <div className="mt-1 space-y-0.5 text-center">
-      <p className="text-xs font-semibold" style={{ color: LINE_VALUE }}>
+    <div className="mt-2 space-y-0.5 text-center">
+      <p className="text-sm font-bold" style={{ color: LINE_VALUE }}>
         {breakEven.withCapital != null
-          ? `Break-even at age ${breakEven.withCapital}: ${basis} plus payouts received reach the total paid in.`
-          : `The ${basis} plus payouts received stay below the total paid in within this chart.`}
+          ? `Break-even at about age ${breakEven.withCapital}`
+          : "Break-even not reached within this chart"}
       </p>
-      {breakEven.payoutsOnly != null && breakEven.payoutsOnly !== breakEven.withCapital && (
-        <p className="text-[10px] text-muted-foreground">
-          {`On payouts alone: age ${breakEven.payoutsOnly}.`}
-        </p>
-      )}
+      <p className="text-[10px] text-muted-foreground">
+        {basis}
+        {breakEven.payoutsOnly != null && breakEven.payoutsOnly !== breakEven.withCapital
+          ? ` On payouts alone: about age ${breakEven.payoutsOnly}.`
+          : ""}
+      </p>
       <p className="text-[9px] text-muted-foreground">
-        Cash values and payouts are as entered by the adviser from the insurer&apos;s policy
-        illustration. Values that are not guaranteed can be lower, and surrendering early may return
-        less than the premiums paid.
+        For illustration only. Surrendering early may return less than you paid. The insurer&apos;s
+        policy illustration is the official source.
       </p>
     </div>
   );
@@ -838,30 +840,152 @@ function breakEvenLabelPosition(age: number, firstAge: number, lastAge: number) 
   return ratio < 0.5 ? ("insideTopLeft" as const) : ("insideTopRight" as const);
 }
 
-// The consolidated chart has no built-in legend (each policy has its own bar colours), so the
-// running-total lines get this small key, otherwise nothing says what the three lines are.
-function LineKey({ capitalUsed }: { capitalUsed: boolean }) {
-  const items = [
-    { color: LINE_PAID_IN, label: "Total paid in" },
-    { color: LINE_RECEIVED, label: "Total received" },
-    ...(capitalUsed
-      ? [{ color: LINE_VALUE, label: "Total if surrendered (cash value + received)" }]
-      : []),
-  ];
-  return (
-    <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[10px]">
-      {items.map((i) => (
-        <span key={i.label} className="flex items-center gap-1.5">
-          <span
-            className="inline-block h-[3px] w-5 rounded-full"
-            style={{ background: i.color }}
-            aria-hidden="true"
-          />
-          {i.label}
-        </span>
-      ))}
+// The key under the chart: two matching columns, paid in on the left and received on the right,
+// then (only when a cash value was entered) one bold line for what the client would hold in total.
+// `showBars` is false in the consolidated chart, where each policy has its own bar colours and the
+// policy list underneath already explains them.
+function ChartKey({ capitalUsed, showBars }: { capitalUsed: boolean; showBars: boolean }) {
+  const swatchBar = (color: string) => (
+    <span
+      className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
+      style={{ background: color }}
+      aria-hidden="true"
+    />
+  );
+  const swatchLine = (color: string) => (
+    <span
+      className="inline-block h-[3px] w-5 shrink-0 rounded-full"
+      style={{ background: color }}
+      aria-hidden="true"
+    />
+  );
+  const column = (title: string, barColor: string, lineColor: string) => (
+    <div className="space-y-1">
+      <p className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {title}
+      </p>
+      {showBars && (
+        <p className="flex items-center gap-1.5">
+          {swatchBar(barColor)}
+          Each year
+        </p>
+      )}
+      <p className="flex items-center gap-1.5">
+        {swatchLine(lineColor)}
+        Running total
+      </p>
     </div>
   );
+  return (
+    <div className="mt-2 text-[10px]">
+      <div className="grid grid-cols-2 gap-x-4">
+        {column("Paid in", "#b91c1c", LINE_PAID_IN)}
+        <div className="border-l border-border pl-4">
+          {column("Received", "#15803d", LINE_RECEIVED)}
+        </div>
+      </div>
+      {capitalUsed && (
+        <div className="mt-2 space-y-0.5 border-t border-border pt-2">
+          <p
+            className="flex items-center gap-1.5 text-[11px] font-bold"
+            style={{ color: LINE_VALUE }}
+          >
+            {swatchLine(LINE_VALUE)}
+            Total if surrendered
+            <span className="font-normal text-muted-foreground">(cash value + received)</span>
+          </p>
+          <p className="flex items-center gap-1.5 text-muted-foreground">
+            <span
+              className="inline-block h-2.5 w-5 shrink-0 rounded-sm"
+              style={{ background: LINE_VALUE, opacity: 0.15 }}
+              aria-hidden="true"
+            />
+            Shaded area = cash value
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// What shows when you hover or tap the chart: the same two columns as the key (paid in on the left,
+// received on the right), then the cash value and the bold "total if surrendered" underneath.
+// It reads the numbers straight off the chart's own row for that age.
+function ChartTooltip({
+  active,
+  payload,
+  capitalUsed,
+  policies,
+}: {
+  active?: boolean;
+  payload?: { payload: Record<string, number> }[];
+  capitalUsed: boolean;
+  /** Consolidated chart with several policies: also lists each one's amounts for the year. */
+  policies?: { id: string; name: string }[];
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  const row = payload[0].payload;
+  const money = (n: number | undefined) => fmtMoney(n ?? 0, undefined);
+  const byPolicy = (policies ?? []).filter(
+    (p) => (row[`${p.id}_in`] || 0) + (row[`${p.id}_out`] || 0) > 0,
+  );
+  const col = (title: string, year: number, total: number, color: string) => (
+    <div className="space-y-0.5">
+      <p className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {title}
+      </p>
+      <p className="flex justify-between gap-3">
+        <span className="text-muted-foreground">This year</span>
+        <span>{money(year)}</span>
+      </p>
+      <p className="flex justify-between gap-3 font-semibold" style={{ color }}>
+        <span>Total so far</span>
+        <span>{money(total)}</span>
+      </p>
+    </div>
+  );
+  return (
+    <div className="min-w-[250px] rounded-lg border border-border bg-card p-2.5 text-[11px] shadow-md">
+      <p className="mb-1.5 text-xs font-bold">Age {row.age}</p>
+      <div className="grid grid-cols-2 gap-x-3">
+        {col("Paid in", row.in, row.cumulativeIn, LINE_PAID_IN)}
+        <div className="border-l border-border pl-3">
+          {col("Received", row.out, row.cumulativeOut, LINE_RECEIVED)}
+        </div>
+      </div>
+      {capitalUsed && (
+        <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5">
+          <p className="flex justify-between gap-3 text-muted-foreground">
+            <span>Cash value</span>
+            <span>{money(row.capital)}</span>
+          </p>
+          <p className="flex justify-between gap-3 text-xs font-bold" style={{ color: LINE_VALUE }}>
+            <span>Total if surrendered</span>
+            <span>{money(row.totalValue)}</span>
+          </p>
+        </div>
+      )}
+      {byPolicy.length > 0 && (
+        <div className="mt-1.5 space-y-0.5 border-t border-border pt-1.5 text-[10px] text-muted-foreground">
+          {byPolicy.map((p) => (
+            <p key={p.id} className="flex justify-between gap-3">
+              <span className="truncate">{p.name}</span>
+              <span className="shrink-0">
+                in {money(row[`${p.id}_in`])} · out {money(row[`${p.id}_out`])}
+              </span>
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// One axis label every 5 years (35, 40, 45 ...): the previous every-3 ticks sometimes crowded
+// together (e.g. "71 73"). Falls back to every age for a very short chart.
+function ageTicks(ages: number[]): number[] {
+  const fives = ages.filter((a) => a % 5 === 0);
+  return fives.length >= 2 ? fives : ages;
 }
 
 // ============================================================
@@ -927,6 +1051,8 @@ export function PolicyChartCompareSection({
     }
     runningIn += ageTotalIn;
     runningOut += ageTotalOut;
+    row.in = ageTotalIn;
+    row.out = ageTotalOut;
     row.cumulativeIn = runningIn;
     row.cumulativeOut = runningOut;
     // Capital the client could withdraw across every displayed policy at this age, and what
@@ -982,7 +1108,12 @@ export function PolicyChartCompareSection({
                 barGap={0}
               >
                 <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                <XAxis dataKey="age" tick={{ fontSize: 10, fill: "var(--color-chart-axis)" }} />
+                <XAxis
+                  dataKey="age"
+                  ticks={ageTicks(merged.map((r) => r.age))}
+                  interval={0}
+                  tick={{ fontSize: 10, fill: "var(--color-chart-axis)" }}
+                />
                 <YAxis
                   yAxisId="left"
                   tick={{ fontSize: 10, fill: "var(--color-chart-axis)" }}
@@ -997,8 +1128,16 @@ export function PolicyChartCompareSection({
                   tickFormatter={tickAbbrev}
                 />
                 <Tooltip
-                  formatter={(v: number) => fmtMoney(v, undefined)}
-                  labelFormatter={(age) => `Age ${age}`}
+                  content={
+                    <ChartTooltip
+                      capitalUsed={capitalUsed}
+                      policies={
+                        activeCharts.length > 1
+                          ? activeCharts.map((c) => ({ id: c.id, name: c.title || c.policyName }))
+                          : undefined
+                      }
+                    />
+                  }
                 />
                 {capitalUsed && (
                   <Area
@@ -1086,7 +1225,7 @@ export function PolicyChartCompareSection({
             </ResponsiveContainer>
           </div>
           <p className="text-center text-[9px] text-muted-foreground">Age</p>
-          <LineKey capitalUsed={capitalUsed} />
+          <ChartKey capitalUsed={capitalUsed} showBars={false} />
           <BreakEvenNote
             breakEven={breakEven}
             capitalUsed={capitalUsed}
