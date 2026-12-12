@@ -28,6 +28,8 @@ import {
   computeBreakEven,
   hasCapital,
   allCapitalGuaranteed,
+  annualisedReturns,
+  formatReturn,
   capitalAtAge,
   type BreakEven,
   type ChartPhase,
@@ -911,7 +913,7 @@ function ChartKey({ capitalUsed, showBars }: { capitalUsed: boolean; showBars: b
 // What shows when you hover or tap the chart: the same two columns as the key (paid in on the left,
 // received on the right), then the cash value and the bold "total if surrendered" underneath.
 // It reads the numbers straight off the chart's own row for that age.
-function ChartTooltip({
+export function ChartTooltip({
   active,
   payload,
   capitalUsed,
@@ -963,6 +965,15 @@ function ChartTooltip({
             <span>Total if surrendered</span>
             <span>{money(row.totalValue)}</span>
           </p>
+          {Number.isFinite(row.annualReturn) && (
+            <p
+              className="flex justify-between gap-3 text-[11px] font-semibold"
+              style={{ color: LINE_VALUE }}
+            >
+              <span>Average return per year (IRR)</span>
+              <span>{formatReturn(row.annualReturn)}</span>
+            </p>
+          )}
         </div>
       )}
       {byPolicy.length > 0 && (
@@ -1062,6 +1073,13 @@ export function PolicyChartCompareSection({
     row.capital = ageCapital;
     row.totalValue = runningOut + ageCapital;
     return row;
+  });
+  // Average return per year over everything shown together (same rule as a single policy).
+  const mergedReturns = annualisedReturns(
+    merged.map((r) => ({ age: r.age, in: r.in, out: r.out, capital: r.capital })),
+  );
+  merged.forEach((r, i) => {
+    r.annualReturn = mergedReturns[i] ?? Number.NaN;
   });
   const capitalUsed = activeCharts.some((c) => hasCapital(c.phases));
   const breakEven = computeBreakEven(

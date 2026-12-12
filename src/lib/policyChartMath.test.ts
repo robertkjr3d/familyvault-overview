@@ -6,6 +6,10 @@ import {
   hasCapital,
   capitalAtAge,
   allCapitalGuaranteed,
+  annualisedReturnAt,
+  annualisedReturns,
+  formatReturn,
+  type ReturnRow,
   withCapital,
   findBreakEvenAge,
   computeBreakEven,
@@ -551,5 +555,198 @@ describe("allCapitalGuaranteed", () => {
         { ...capital33, id: "c2", startAge: 40, guaranteed: true },
       ]),
     ).toBe(true);
+  });
+});
+
+// ── Average return per year (IRR) ─────────────────────────────────────────────
+// Expected values below were computed separately in Python (scipy brentq on the same cash flows),
+// not with the function under test. Timing: premium at the START of its age-year, payout and
+// cash value at the END (so a flow at age A has time A - firstAge, or A - firstAge + 1).
+
+const row = (age: number, inn: number, out: number, capital: number): ReturnRow => ({
+  age,
+  in: inn,
+  out,
+  capital,
+});
+
+describe("annualisedReturnAt: known answers", () => {
+  it("one premium of 100 that is worth 121 two years later is exactly 10% a year", () => {
+    const rows = [row(30, 100, 0, 0), row(31, 0, 0, 121)];
+    // flows: -100 at time 0, +121 at the end of age 31 = time 2
+    expect(annualisedReturnAt(rows, 1)).toBeCloseTo(0.1, 10);
+  });
+
+  it("three premiums of 100 worth 331.0125 at the end of year 3 is exactly 5% a year", () => {
+    const rows = [row(30, 100, 0, 0), row(31, 100, 0, 0), row(32, 100, 0, 331.0125)];
+    expect(annualisedReturnAt(rows, 2)).toBeCloseTo(0.05, 10);
+  });
+
+  it("is 0% when the cash value only equals what was paid in", () => {
+    const rows = [row(30, 100, 0, 0), row(31, 100, 0, 0), row(32, 100, 0, 300)];
+    expect(annualisedReturnAt(rows, 2)).toBe(0);
+  });
+
+  it("the 3 x 110,000 plan with 330,000 cash value and 4,246 a year paid out from age 38", () => {
+    const phases: ChartPhase[] = [
+      {
+        id: "i",
+        label: "Premium",
+        direction: "in",
+        startAge: 35,
+        endAge: 37,
+        amount: 110000,
+        frequency: "annual",
+      },
+      {
+        id: "o",
+        label: "Payout",
+        direction: "out",
+        startAge: 38,
+        endAge: 100,
+        amount: 4246,
+        frequency: "annual",
+      },
+      {
+        id: "c",
+        label: "Cash value",
+        direction: "capital",
+        startAge: 37,
+        endAge: 100,
+        amount: 330000,
+        frequency: "lump-sum",
+      },
+    ];
+    const rows = withCapital(withCumulative(expandPhasesToYearlyBars(phases)), phases);
+    const at = (age: number) => rows.find((r) => r.age === age)!.annualReturn;
+    expect(at(36)).toBeNull(); // cash value not available yet and premiums still going in
+    expect(at(37)).toBe(0); // break-even: total if surrendered = total paid in
+    expect(at(38)).toBeCloseTo(0.004268600145, 8);
+    expect(at(39)).toBeCloseTo(0.006388928427, 8);
+    expect(at(45)).toBeCloseTo(0.010184372939, 8);
+    expect(at(60)).toBeCloseTo(0.011692126816, 8);
+    expect(at(92)).toBeCloseTo(0.012246966542, 8);
+    expect(at(100)).toBeCloseTo(0.01229871907, 8);
+  });
+});
+
+describe("annualisedReturnAt: when nothing honest can be shown", () => {
+  it("is null when nothing was paid in", () => {
+    expect(annualisedReturnAt([row(30, 0, 50, 100)], 0)).toBeNull();
+  });
+  it("is null while the client would still be behind what they paid", () => {
+    const rows = [row(30, 100, 0, 0), row(31, 100, 0, 150)];
+    expect(annualisedReturnAt(rows, 1)).toBeNull();
+  });
+  it("is null when the cash flows change direction more than once (a big premium after payouts began)", () => {
+    const rows = [
+      row(30, 100, 0, 0), // -100 at time 0
+      row(31, 0, 300, 0), // +300 at the end of age 31 (time 2): running total now +200
+      row(32, 0, 0, 0),
+      row(33, 500, 0, 0), // -500 at time 3: running total back to -300
+      row(34, 0, 0, 2000), // +2000 at time 5: positive again, so the sign has changed three times
+    ];
+    expect(annualisedReturnAt(rows, 4)).toBeNull();
+  });
+  it("is null for an index outside the chart", () => {
+    expect(annualisedReturnAt([row(30, 100, 0, 150)], 5)).toBeNull();
+    expect(annualisedReturnAt([], 0)).toBeNull();
+  });
+});
+
+describe("annualisedReturnAt: properties that must always hold", () => {
+  // A small deterministic pseudo-random generator, so the test is repeatable.
+  const rng = (seed: number) => () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  function randomRows(next: () => number): ReturnRow[] {
+    const first = 25 + Math.floor(next() * 20);
+    const premiumYears = 1 + Math.floor(next() * 10);
+    const premium = 1000 + Math.floor(next() * 50000);
+    const payoutStart = premiumYears + Math.floor(next() * 5);
+    const payout = Math.floor(next() * 8000);
+    const years = payoutStart + 5 + Math.floor(next() * 40);
+    const baseCash = premium * premiumYears * (0.5 + next() * 1.5);
+    const rows: ReturnRow[] = [];
+    for (let k = 0; k < years; k++) {
+      rows.push({
+        age: first + k,
+        in: k < premiumYears ? premium : 0,
+        out: k >= payoutStart ? payout : 0,
+        capital:
+          k >= premiumYears - 1 ? Math.round(baseCash * (1 + 0.02 * (k - premiumYears + 1))) : 0,
+      });
+    }
+    return rows;
+  }
+
+  it("the rate returned makes the cash flows net to zero (it really is the IRR)", () => {
+    const next = rng(42);
+    let checked = 0;
+    for (let n = 0; n < 300; n++) {
+      const rows = randomRows(next);
+      const first = rows[0].age;
+      rows.forEach((r, i) => {
+        const rate = annualisedReturnAt(rows, i);
+        if (rate === null) return;
+        let npv = 0;
+        for (let j = 0; j <= i; j++) {
+          npv -= rows[j].in / Math.pow(1 + rate, rows[j].age - first);
+          npv += rows[j].out / Math.pow(1 + rate, rows[j].age - first + 1);
+        }
+        npv += r.capital / Math.pow(1 + rate, r.age - first + 1);
+        const scale = rows.slice(0, i + 1).reduce((a, x) => a + x.in, 0);
+        expect(Math.abs(npv)).toBeLessThan(1e-6 * scale);
+        checked++;
+      });
+    }
+    expect(checked).toBeGreaterThan(500); // the property was really exercised
+  });
+
+  it("a rate is shown exactly when the total if surrendered is at least the total paid in", () => {
+    const next = rng(7);
+    for (let n = 0; n < 300; n++) {
+      const rows = randomRows(next);
+      let paid = 0;
+      let received = 0;
+      rows.forEach((r, i) => {
+        paid += r.in;
+        received += r.out;
+        const rate = annualisedReturnAt(rows, i);
+        if (paid > 0 && received + r.capital >= paid - 0.005) {
+          expect(rate).not.toBeNull();
+          expect(rate as number).toBeGreaterThanOrEqual(0);
+        } else {
+          expect(rate).toBeNull();
+        }
+      });
+    }
+  });
+
+  it("more cash value or more payouts never lowers the rate", () => {
+    const next = rng(99);
+    for (let n = 0; n < 200; n++) {
+      const rows = randomRows(next);
+      const i = rows.length - 1;
+      const base = annualisedReturnAt(rows, i);
+      if (base === null) continue;
+      const richer = rows.map((r) => ({ ...r, capital: r.capital * 1.1, out: r.out * 1.1 }));
+      expect(annualisedReturnAt(richer, i) as number).toBeGreaterThanOrEqual(base - 1e-12);
+    }
+  });
+});
+
+describe("annualisedReturns and formatReturn", () => {
+  it("returns one value per row", () => {
+    const rows = [row(30, 100, 0, 0), row(31, 100, 0, 331.0125)];
+    expect(annualisedReturns(rows)).toHaveLength(2);
+  });
+  it("formats to one decimal and never shows -0.0%", () => {
+    expect(formatReturn(0.0312)).toBe("3.1%");
+    expect(formatReturn(0)).toBe("0.0%");
+    expect(formatReturn(-0.00001)).toBe("0.0%");
+    expect(formatReturn(0.0125)).toBe("1.3%");
   });
 });

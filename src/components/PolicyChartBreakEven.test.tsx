@@ -8,7 +8,7 @@ vi.mock("@/lib/advisorAccess", () => ({
   deleteAdvisorPolicyChart: vi.fn(),
 }));
 
-import { BreakEvenNote } from "./PolicyChart";
+import { BreakEvenNote, ChartTooltip } from "./PolicyChart";
 
 const html = (props: Partial<Parameters<typeof BreakEvenNote>[0]>) =>
   renderToStaticMarkup(
@@ -74,5 +74,47 @@ describe("BreakEvenNote", () => {
     expect(
       html({ receivedAnything: false, breakEven: { withCapital: null, payoutsOnly: 5 } }),
     ).toBe("");
+  });
+});
+
+describe("ChartTooltip: average return per year", () => {
+  const base = {
+    age: 92,
+    in: 0,
+    out: 4246,
+    cumulativeIn: 330000,
+    cumulativeOut: 233530,
+    capital: 330000,
+    totalValue: 563530,
+  };
+  const html = (row: Record<string, number | null>, capitalUsed = true) =>
+    renderToStaticMarkup(
+      <ChartTooltip
+        active
+        capitalUsed={capitalUsed}
+        payload={[{ payload: row as Record<string, number> }]}
+      />,
+    );
+
+  it("shows the return under the bold total when there is one", () => {
+    const out = html({ ...base, annualReturn: 0.0122469665 });
+    expect(out).toContain("Average return per year (IRR)");
+    expect(out).toContain("1.2%");
+    expect(out.indexOf("Total if surrendered")).toBeLessThan(out.indexOf("Average return"));
+  });
+
+  it("shows nothing for the return before break-even (no rate available)", () => {
+    expect(html({ ...base, annualReturn: null })).not.toContain("Average return");
+    expect(html({ ...base, annualReturn: Number.NaN })).not.toContain("Average return");
+  });
+
+  it("shows 0.0% exactly at break-even", () => {
+    expect(html({ ...base, annualReturn: 0 })).toContain("0.0%");
+  });
+
+  it("shows no cash value block, and no return, when no cash value was entered", () => {
+    const out = html({ ...base, annualReturn: 0.05 }, false);
+    expect(out).not.toContain("Total if surrendered");
+    expect(out).not.toContain("Average return");
   });
 });

@@ -71,6 +71,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "FamilyHub SG" },
       { name: "description", content: "One glance — finance, insurance, health, home." },
       { name: "theme-color", content: "#fbf8f0" },
+      // The app is English only. Browser auto-translate (Chrome, Edge and similar) swaps the text
+      // React is managing for its own elements, which makes React crash ("removeChild" /
+      // "insertBefore" errors) and shows the "Something went wrong" screen. Opting out of
+      // translation prevents that. If other languages are added later, translate properly in the
+      // app rather than letting the browser rewrite the page.
+      { name: "google", content: "notranslate" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -105,7 +111,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" translate="no">
       <head>
         <HeadContent />
         <script

@@ -200,6 +200,8 @@ export function capitalAtAge(phases: ChartPhase[], age: number): number {
 }
 
 export type YearlyBarWithValue = YearlyBarWithCumulative & {
+  /** Average return per year if cashed in at this age (see annualisedReturnAt); null when none can be given. */
+  annualReturn: number | null;
   /** Capital the client could withdraw at this age (0 before it becomes available). */
   capital: number;
   /** What the client would hold if they cashed in at this age: payouts received so far + capital. */
@@ -214,10 +216,17 @@ export function withCapital(
   bars: YearlyBarWithCumulative[],
   phases: ChartPhase[],
 ): YearlyBarWithValue[] {
-  return bars.map((b) => {
+  const rows = bars.map((b) => {
     const capital = capitalAtAge(phases, b.age);
-    return { ...b, capital, totalValue: b.cumulativeOut + capital };
+    return {
+      ...b,
+      capital,
+      totalValue: b.cumulativeOut + capital,
+      annualReturn: null as number | null,
+    };
   });
+  const returns = annualisedReturns(rows);
+  return rows.map((r, i) => ({ ...r, annualReturn: returns[i] }));
 }
 
 // The break-even age: the age from which what the client holds (`value`) is at
@@ -266,4 +275,116 @@ export function computeBreakEven(
 export function allCapitalGuaranteed(phases: ChartPhase[]): boolean {
   const cap = phases.filter((p) => p.direction === "capital");
   return cap.length > 0 && cap.every((p) => p.guaranteed === true);
+}
+
+// ============================================================
+// Average return per year ("IRR") if the client cashed in at a given age
+// ============================================================
+//
+// What it answers: "if the client had put in what they paid and then, at this age, taken the
+// payouts received so far plus the cash value, what steady yearly rate would that have earned?"
+// That is the internal rate of return (IRR) of the cash flows, the same idea as the "illustrated
+// investment rate of return" in Singapore policy illustrations. It is NOT total gain divided by
+// years: premiums and payouts happen in different years, so only an IRR counts each dollar for the
+// time it was actually in or out.
+//
+// Timing used (kept on the cautious side on purpose, so the rate is never flattered):
+//   - a premium is paid at the START of its age-year          (time = age - firstAge)
+//   - a payout is received at the END of its age-year          (time = age - firstAge + 1)
+//   - the cash value shown for an age is what would be received at the END of that age-year
+// Premiums paid monthly are treated as paid at the start of the year (earlier than in real life),
+// and monthly payouts as received at the end of it (later than in real life); both lower the rate.
+
+export type ReturnRow = {
+  age: number;
+  /** Premiums paid in this age-year. */
+  in: number;
+  /** Payouts received in this age-year. */
+  out: number;
+  /** Cash value the client could withdraw at this age (0 if none). */
+  capital: number;
+};
+
+type TimedFlow = { t: number; c: number };
+
+function npv(flows: TimedFlow[], rate: number): number {
+  let total = 0;
+  for (const f of flows) total += f.c / Math.pow(1 + rate, f.t);
+  return total;
+}
+
+/**
+ * The yearly rate (0.031 = 3.1% a year) for cashing in at rows[index].age, or null when it cannot
+ * be given honestly: nothing paid in, the client would still be behind (rate below 0), the cash
+ * flows change direction more than once (then more than one rate can fit, so none is shown), or
+ * the rate is not a believable number.
+ */
+export function annualisedReturnAt(rows: ReturnRow[], index: number): number | null {
+  if (index < 0 || index >= rows.length) return null;
+  const firstAge = rows[0].age;
+  const flows = new Map<number, number>();
+  const add = (t: number, c: number) => flows.set(t, (flows.get(t) ?? 0) + c);
+
+  let paidIn = 0;
+  for (let j = 0; j <= index; j++) {
+    const r = rows[j];
+    if (r.in > 0) {
+      add(r.age - firstAge, -r.in);
+      paidIn += r.in;
+    }
+    if (r.out > 0) add(r.age - firstAge + 1, r.out);
+  }
+  if (paidIn <= 0) return null;
+  const last = rows[index];
+  if (last.capital > 0) add(last.age - firstAge + 1, last.capital);
+
+  const timed: TimedFlow[] = [...flows.entries()]
+    .map(([t, c]) => ({ t, c }))
+    .sort((a, b) => a.t - b.t);
+
+  const sum = timed.reduce((acc, f) => acc + f.c, 0);
+  // Still behind what was paid in: no (positive) return to show. Equal to the cent = exactly 0%.
+  if (sum < -0.005) return null;
+  if (sum <= 0.005) return 0;
+
+  // One rate only fits when the running total of cash flows changes sign exactly once (Norstrom's
+  // rule). Otherwise (for example premiums resuming after payouts began) show nothing.
+  let running = 0;
+  let signChanges = 0;
+  let prevSign = 0;
+  for (const f of timed) {
+    running += f.c;
+    const sign = Math.abs(running) < 1e-9 ? 0 : running > 0 ? 1 : -1;
+    if (sign !== 0) {
+      if (prevSign !== 0 && sign !== prevSign) signChanges++;
+      prevSign = sign;
+    }
+  }
+  if (signChanges !== 1 || timed[0].c >= 0) return null;
+
+  // NPV falls as the rate rises, and is positive at 0% (sum > 0), so there is exactly one rate
+  // above 0 where it reaches zero. Find it by bisection (slow but cannot miss or jump).
+  let lo = 0;
+  let hi = 1;
+  while (npv(timed, hi) > 0) {
+    hi *= 2;
+    if (hi > 64) return null; // 6,400% a year: not a believable result, show nothing
+  }
+  for (let i = 0; i < 200; i++) {
+    const mid = (lo + hi) / 2;
+    if (npv(timed, mid) > 0) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/** The return for every row (index = row). See annualisedReturnAt. */
+export function annualisedReturns(rows: ReturnRow[]): (number | null)[] {
+  return rows.map((_, i) => annualisedReturnAt(rows, i));
+}
+
+/** 0.0312 -> "3.1%". Whole-number tidy: never shows "-0.0%". */
+export function formatReturn(rate: number): string {
+  const pct = Math.round(rate * 1000) / 10;
+  return `${(pct === 0 ? 0 : pct).toFixed(1)}%`;
 }
