@@ -69,7 +69,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1" },
       { title: "FamilyHub SG" },
-      { name: "description", content: "One glance — finance, insurance, health, home." },
+      {
+        name: "description",
+        content:
+          "Keep your family\u2019s property, loans, insurance, investments and home items in one place. Free during beta, built for Singapore families.",
+      },
       { name: "theme-color", content: "#fbf8f0" },
       // The app is English only. Browser auto-translate (Chrome, Edge and similar) swaps the text
       // React is managing for its own elements, which makes React crash ("removeChild" /
