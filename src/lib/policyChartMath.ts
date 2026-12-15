@@ -67,8 +67,8 @@ export function expandPhasesToYearlyBars(phases: ChartPhase[]): YearlyBar[] {
 // Builds a starting set of phases from a policy's existing fields plus
 // the insured member's birth_year, so the FA isn't starting from a blank
 // slate: a premium period, a recurring payout, and a Cash value row from
-// the client's own surrender value (one age: the date it takes effect, or
-// today's age when the client left the date blank). The Cash value row is
+// the client's own surrender value (from the age it takes effect, or today's
+// age when the client left the date blank, to age 100). The Cash value row is
 // independent of the payout, so a policy with both shows both. Returns []
 // when there isn't enough data (no birth year, or no premium, payout or
 // surrender figure) — the FA then starts from a blank chart, which is a
@@ -135,8 +135,9 @@ export function buildDefaultPhases(
   // The client's own surrender value, shown as a Cash value row (a value the
   // client could withdraw, not a payout). The client form says to leave the
   // date blank when the value is already accessible, so a blank date means
-  // today's age. One age only: the client entered one figure, and the chart
-  // must not claim it stays the same for the rest of the policy.
+  // today's age. The row runs to age 100, the same as a Cash value row the adviser
+  // adds by hand ("effective from" means the value applies from then on); the chart is
+  // a simplified illustration and the adviser can shorten or change the row.
   if (policy.surrender_value != null) {
     const cashAge = policy.surrender_value_date
       ? ageOf(policy.surrender_value_date)
@@ -147,7 +148,7 @@ export function buildDefaultPhases(
         label: "Cash value",
         direction: "capital",
         startAge: cashAge,
-        endAge: cashAge,
+        endAge: 100,
         amount: policy.surrender_value,
         frequency: "lump-sum",
       });

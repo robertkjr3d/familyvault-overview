@@ -225,7 +225,7 @@ describe("buildDefaultPhases", () => {
     expect(phases[1]).toMatchObject({ direction: "out", startAge: 33, endAge: 83, amount: 6000 });
   });
 
-  it("fills a one-age Cash value row from the client's surrender value and date", () => {
+  it("fills a Cash value row (to age 100) from the client's surrender value and date", () => {
     const phases = buildDefaultPhases(
       {
         ...basePolicy,
@@ -244,13 +244,13 @@ describe("buildDefaultPhases", () => {
       label: "Cash value",
       direction: "capital",
       startAge: 44,
-      endAge: 44,
+      endAge: 100,
       amount: 60000,
       frequency: "lump-sum",
     });
   });
 
-  it("uses today's age for the Cash value row when the client left the date blank", () => {
+  it("uses today's age (to age 100) for the Cash value row when the client left the date blank", () => {
     const phases = buildDefaultPhases(
       { ...basePolicy, surrender_value: 12000, surrender_value_date: null },
       1990,
@@ -262,7 +262,7 @@ describe("buildDefaultPhases", () => {
         label: "Cash value",
         direction: "capital",
         startAge: 36,
-        endAge: 36,
+        endAge: 100,
         amount: 12000,
         frequency: "lump-sum",
       },
