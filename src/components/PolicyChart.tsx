@@ -23,6 +23,8 @@ import {
 import {
   expandPhasesToYearlyBars,
   buildDefaultPhases,
+  findPolicyChanges,
+  applyPolicyRows,
   withCumulative,
   withCapital,
   computeBreakEven,
@@ -314,7 +316,7 @@ function PolicyChartEditor({
   // A clear way to close the panel, shown whether it is loading or ready.
   const closeButton = (
     <div className="flex items-center justify-between">
-      <span className="text-xs font-semibold">Policy chart</span>
+      <span className="text-xs font-semibold">Simplified policy chart</span>
       <Button
         type="button"
         size="sm"
@@ -336,6 +338,21 @@ function PolicyChartEditor({
       </div>
     );
   }
+
+  // A saved chart keeps its own copy of the figures. When the client has changed the policy
+  // since the chart was saved, say so and offer to refresh the rows that came from the policy
+  // (never the rows the adviser added). Nothing is saved until the adviser saves.
+  const freshFromPolicy = data
+    ? buildDefaultPhases(
+        data.policy as Parameters<typeof buildDefaultPhases>[0],
+        data.memberBirthYear,
+      )
+    : [];
+  const policyUpdatedAt = (data?.policy as { updated_at?: string | null } | undefined)?.updated_at;
+  const policyChanges =
+    data?.chart && policyUpdatedAt && new Date(policyUpdatedAt) > new Date(data.chart.updated_at)
+      ? findPolicyChanges(phases, freshFromPolicy)
+      : [];
 
   function updatePhase(id: string, patch: Partial<ChartPhase>) {
     setPhases((prev) => (prev ?? []).map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -390,6 +407,23 @@ function PolicyChartEditor({
   return (
     <div className="mt-2 space-y-3 rounded-lg border border-dashed border-border/60 p-3">
       {closeButton}
+      {policyChanges.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-review/10 p-2 text-xs text-review-foreground">
+          <span>
+            The client changed this policy after you saved the chart (
+            {policyChanges.map((c) => c.label).join(", ")}). Rows you added stay as they are.
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 text-xs"
+            onClick={() => setPhases((prev) => applyPolicyRows(prev ?? [], freshFromPolicy))}
+          >
+            Update from policy
+          </Button>
+        </div>
+      )}
       {data?.memberBirthYear == null && (
         <p className="rounded-md bg-review/10 p-2 text-[10px] text-review-foreground">
           No birth year on file, so ages are relative years, not real ages.
@@ -1094,7 +1128,7 @@ export function PolicyChartCompareSection({
 
   return (
     <section className="mb-4 rounded-2xl border border-border bg-card p-4">
-      <h3 className="mb-2 text-sm font-bold">Consolidated chart</h3>
+      <h3 className="mb-2 text-sm font-bold">Consolidated chart (simplified)</h3>
       <div className="mb-3 flex flex-wrap gap-2">
         {charts.map((c) => {
           const isOn = displayedIds.has(c.id);

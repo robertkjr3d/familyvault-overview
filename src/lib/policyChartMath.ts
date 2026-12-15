@@ -66,12 +66,13 @@ export function expandPhasesToYearlyBars(phases: ChartPhase[]): YearlyBar[] {
 
 // Builds a starting set of phases from a policy's existing fields plus
 // the insured member's birth_year, so the FA isn't starting from a blank
-// slate for the already-modeled two-phase case (premium period +
-// recurring payout, or premium period + single surrender-value maturity
-// point when there's no recurring payout). Returns [] when there isn't
-// enough data (no birth year, or neither a premium nor a payout/
+// slate: a premium period, a recurring payout, and a Cash value row from
+// the client's own surrender value (one age: the date it takes effect, or
+// today's age when the client left the date blank). The Cash value row is
+// independent of the payout, so a policy with both shows both. Returns []
+// when there isn't enough data (no birth year, or no premium, payout or
 // surrender figure) — the FA then starts from a blank chart, which is a
-// fine fallback, not an error state.
+// fine fallback, not an error state. `now` is only for tests.
 export function buildDefaultPhases(
   policy: {
     premium: number | null;
@@ -86,6 +87,7 @@ export function buildDefaultPhases(
     surrender_value_date: string | null;
   },
   birthYear: number | null,
+  now: Date = new Date(),
 ): ChartPhase[] {
   if (birthYear == null) return [];
   const ageOf = (dateStr: string | null): number | null => {
@@ -128,18 +130,24 @@ export function buildDefaultPhases(
       amount: policy.payout_amount,
       frequency: policy.payout_frequency === "monthly" ? "monthly" : "annual",
     });
-  } else {
-    // No recurring payout modeled on this policy — fall back to the
-    // surrender value as a single lump-sum maturity point, when there's
-    // a vesting date to place it at.
-    const surrenderAge = ageOf(policy.surrender_value_date);
-    if (policy.surrender_value != null && surrenderAge != null) {
+  }
+
+  // The client's own surrender value, shown as a Cash value row (a value the
+  // client could withdraw, not a payout). The client form says to leave the
+  // date blank when the value is already accessible, so a blank date means
+  // today's age. One age only: the client entered one figure, and the chart
+  // must not claim it stays the same for the rest of the policy.
+  if (policy.surrender_value != null) {
+    const cashAge = policy.surrender_value_date
+      ? ageOf(policy.surrender_value_date)
+      : Math.min(100, Math.max(0, now.getFullYear() - birthYear));
+    if (cashAge != null) {
       phases.push({
-        id: "default-surrender",
-        label: "Surrender value",
-        direction: "out",
-        startAge: surrenderAge,
-        endAge: surrenderAge,
+        id: "default-cash-value",
+        label: "Cash value",
+        direction: "capital",
+        startAge: cashAge,
+        endAge: cashAge,
         amount: policy.surrender_value,
         frequency: "lump-sum",
       });
@@ -147,6 +155,44 @@ export function buildDefaultPhases(
   }
 
   return phases;
+}
+
+// Rows that were filled in from the client's policy have ids starting with
+// "default-". When the client later changes the policy, a saved chart keeps its
+// own copy. This lists the freshly built rows that differ from the saved ones
+// (same id, different figures), plus the cash value row when the saved chart
+// has none at all. Rows the adviser added are never touched.
+export function findPolicyChanges(saved: ChartPhase[], fresh: ChartPhase[]): ChartPhase[] {
+  const hasSavedCash = saved.some((p) => p.direction === "capital");
+  return fresh.filter((f) => {
+    const old = saved.find((p) => p.id === f.id);
+    if (!old) return f.direction === "capital" && !hasSavedCash;
+    return (
+      old.amount !== f.amount ||
+      old.startAge !== f.startAge ||
+      old.endAge !== f.endAge ||
+      old.frequency !== f.frequency ||
+      old.direction !== f.direction
+    );
+  });
+}
+
+// Replaces the policy-derived rows with fresh ones and keeps every row the adviser
+// added. A row the adviser had renamed keeps its name, and a cash value row keeps its
+// "guaranteed" tick.
+export function applyPolicyRows(current: ChartPhase[], fresh: ChartPhase[]): ChartPhase[] {
+  const rebuilt = fresh.map((f) => {
+    const old = current.find((p) => p.id === f.id);
+    if (!old) return f;
+    return {
+      ...f,
+      label: old.label,
+      ...(f.direction === "capital" && old.guaranteed !== undefined
+        ? { guaranteed: old.guaranteed }
+        : {}),
+    };
+  });
+  return [...rebuilt, ...current.filter((p) => !p.id.startsWith("default-"))];
 }
 
 export type YearlyBarWithCumulative = YearlyBar & {

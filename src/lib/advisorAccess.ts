@@ -1108,7 +1108,7 @@ export const getAdvisorPolicyChart = createServerFn({ method: "POST" })
       const { data: row, error: rowError } = await supabase
         .from("insurance_policies" as any)
         .select(
-          "id, name, currency, premium, frequency, start_date, end_date, payout_amount, payout_frequency, payout_start_date, payout_end_date, surrender_value, surrender_value_date",
+          "id, name, currency, premium, frequency, start_date, end_date, payout_amount, payout_frequency, payout_start_date, payout_end_date, surrender_value, surrender_value_date, updated_at",
         )
         .eq("id", data.recordId)
         .eq("household_id", data.householdId)
@@ -1119,7 +1119,7 @@ export const getAdvisorPolicyChart = createServerFn({ method: "POST" })
       const { data: row, error: rowError } = await supabase
         .from("investments" as any)
         .select(
-          "id, name, currency, premium_amount, premium_frequency, premium_start_date, premium_end_date, payout_amount, payout_frequency, payout_start_date, payout_end_date",
+          "id, name, currency, premium_amount, premium_frequency, premium_start_date, premium_end_date, payout_amount, payout_frequency, payout_start_date, payout_end_date, updated_at",
         )
         .eq("id", data.recordId)
         .eq("household_id", data.householdId)
@@ -1145,6 +1145,7 @@ export const getAdvisorPolicyChart = createServerFn({ method: "POST" })
             payout_end_date: invRow.payout_end_date,
             surrender_value: null,
             surrender_value_date: null,
+            updated_at: invRow.updated_at,
           }
         : null;
     }

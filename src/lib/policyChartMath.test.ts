@@ -13,6 +13,8 @@ import {
   withCapital,
   findBreakEvenAge,
   computeBreakEven,
+  findPolicyChanges,
+  applyPolicyRows,
   type ChartPhase,
 } from "./policyChartMath";
 
@@ -223,7 +225,7 @@ describe("buildDefaultPhases", () => {
     expect(phases[1]).toMatchObject({ direction: "out", startAge: 33, endAge: 83, amount: 6000 });
   });
 
-  it("falls back to a lump-sum surrender-value phase when there's no recurring payout (the endowment shape)", () => {
+  it("fills a one-age Cash value row from the client's surrender value and date", () => {
     const phases = buildDefaultPhases(
       {
         ...basePolicy,
@@ -238,9 +240,9 @@ describe("buildDefaultPhases", () => {
     );
     expect(phases).toHaveLength(2);
     expect(phases[1]).toEqual({
-      id: "default-surrender",
-      label: "Surrender value",
-      direction: "out",
+      id: "default-cash-value",
+      label: "Cash value",
+      direction: "capital",
       startAge: 44,
       endAge: 44,
       amount: 60000,
@@ -248,7 +250,26 @@ describe("buildDefaultPhases", () => {
     });
   });
 
-  it("prefers recurring payout over surrender value when both are present (payout is the more specific signal)", () => {
+  it("uses today's age for the Cash value row when the client left the date blank", () => {
+    const phases = buildDefaultPhases(
+      { ...basePolicy, surrender_value: 12000, surrender_value_date: null },
+      1990,
+      new Date("2026-12-14T00:00:00Z"),
+    );
+    expect(phases).toEqual([
+      {
+        id: "default-cash-value",
+        label: "Cash value",
+        direction: "capital",
+        startAge: 36,
+        endAge: 36,
+        amount: 12000,
+        frequency: "lump-sum",
+      },
+    ]);
+  });
+
+  it("shows both the Payout and the Cash value rows when the policy has both", () => {
     const phases = buildDefaultPhases(
       {
         ...basePolicy,
@@ -261,8 +282,8 @@ describe("buildDefaultPhases", () => {
       },
       1990,
     );
-    expect(phases).toHaveLength(1);
-    expect(phases[0].label).toBe("Payout");
+    expect(phases.map((p) => p.label)).toEqual(["Payout", "Cash value"]);
+    expect(phases[1].direction).toBe("capital");
   });
 
   it("clamps a wildly out-of-range end_date to 100 instead of producing an unsaveable phase (the user's own reported case: a policy end_date typo'd as year 2189)", () => {
@@ -748,5 +769,59 @@ describe("annualisedReturns and formatReturn", () => {
     expect(formatReturn(0)).toBe("0.0%");
     expect(formatReturn(-0.00001)).toBe("0.0%");
     expect(formatReturn(0.0125)).toBe("1.3%");
+  });
+});
+
+describe("findPolicyChanges / applyPolicyRows", () => {
+  const row = (over: Partial<ChartPhase>): ChartPhase => ({
+    id: "default-payout",
+    label: "Payout",
+    direction: "out",
+    startAge: 60,
+    endAge: 80,
+    amount: 1000,
+    frequency: "annual",
+    ...over,
+  });
+  const own = row({ id: "p-own", label: "Planned event", amount: 500 });
+
+  it("reports nothing when the saved rows match the policy", () => {
+    expect(findPolicyChanges([row({}), own], [row({})])).toEqual([]);
+  });
+
+  it("reports a policy row whose figure changed, and ignores the adviser's own rows", () => {
+    const changed = findPolicyChanges([row({}), own], [row({ amount: 1234 })]);
+    expect(changed.map((c) => c.label)).toEqual(["Payout"]);
+  });
+
+  it("reports the cash value row when the saved chart has none", () => {
+    const cash = row({ id: "default-cash-value", label: "Cash value", direction: "capital" });
+    expect(findPolicyChanges([row({})], [row({}), cash])).toEqual([cash]);
+  });
+
+  it("does not report a cash value row when the adviser already has one", () => {
+    const cash = row({ id: "default-cash-value", label: "Cash value", direction: "capital" });
+    const mine = row({ id: "mine", label: "Cash value", direction: "capital", amount: 9 });
+    expect(findPolicyChanges([row({}), mine], [row({}), cash])).toEqual([]);
+  });
+
+  it("does not report a row the adviser deleted on purpose", () => {
+    expect(findPolicyChanges([own], [row({})])).toEqual([]);
+  });
+
+  it("replaces policy rows with fresh ones, keeps the adviser's rows, name and guaranteed tick", () => {
+    const oldCash = row({
+      id: "default-cash-value",
+      label: "Surrender today",
+      direction: "capital",
+      guaranteed: true,
+      amount: 100,
+    });
+    const freshCash = row({ id: "default-cash-value", label: "Cash value", direction: "capital", amount: 200 });
+    const result = applyPolicyRows([row({ label: "Income" }), oldCash, own], [row({ amount: 1234 }), freshCash]);
+    expect(result.map((p) => p.id)).toEqual(["default-payout", "default-cash-value", "p-own"]);
+    expect(result[0]).toMatchObject({ amount: 1234, label: "Income" });
+    expect(result[1]).toMatchObject({ amount: 200, label: "Surrender today", guaranteed: true });
+    expect(result[2]).toBe(own);
   });
 });
