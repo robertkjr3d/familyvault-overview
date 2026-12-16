@@ -178,7 +178,7 @@ describe("finished workbook", () => {
     const { wb } = await build(sheets);
     const ws = wb.getWorksheet("Savings & CPF")!;
     const h = ws.getCell("A1");
-    expect(h.font?.name).toBe("Calibri");
+    expect(h.font?.name).toBe("Arial");
     expect(h.font?.bold).toBe(true);
     expect(h.font?.size).toBe(11);
     expect(ws.autoFilter).toBeTruthy();

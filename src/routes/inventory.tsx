@@ -40,6 +40,18 @@ import { compressImage } from "@/lib/imageCompression";
 import { validateInventoryPhoto } from "@/lib/uploadValidation";
 import { checkHouseholdQuota } from "@/lib/storageQuota";
 import { getDisplayUrl, getExportUrl, prefetchDisplayUrls } from "@/lib/storageUrls";
+import {
+  buildInventoryDocx,
+  buildInventoryRows,
+  fetchBytes,
+  inventorySheetSpec,
+  mapWithConcurrency,
+  packInventoryDocx,
+  shrinkImage,
+  toSheetPhotos,
+  type LoadedImage,
+} from "@/lib/inventoryExport";
+import { buildWorkbookBuffer } from "@/lib/excelLayout";
 import { SignedImg } from "@/components/SignedImg";
 import { useCurrentRole } from "@/lib/useCurrentRole";
 
@@ -223,7 +235,7 @@ function InventoryPage() {
 
   const [hashHandled, setHashHandled] = useState(false);
   const [generatingDocx, setGeneratingDocx] = useState(false);
-  const [generatingCsv, setGeneratingCsv] = useState(false);
+  const [generatingXlsx, setGeneratingXlsx] = useState(false);
   useEffect(() => {
     if (hashHandled) return;
     if (allItems.length === 0 || folders.length === 0) return;
@@ -291,140 +303,75 @@ function InventoryPage() {
     return opts;
   }, [topLevelFolders, childrenByParent]);
 
-  function csvCell(v: string | null | undefined): string {
-    const s = (v ?? "").replace(/\r?\n/g, " ");
-    if (s.includes(",") || s.includes('"')) {
-      return '"' + s.replace(/"/g, '""') + '"';
-    }
-    return s;
+  /** Download each distinct photo once (a few at a time), shrunk to `maxPx` so files stay small. */
+  async function loadPhotos(
+    paths: string[],
+    maxPx: number,
+  ): Promise<Map<string, LoadedImage | null>> {
+    const unique = Array.from(new Set(paths.filter(Boolean)));
+    // photo_url holds a storage path, not a fetchable link (the bucket is private): get a short-lived
+    // signed link just long enough to download the bytes.
+    const loaded = await mapWithConcurrency(unique, 4, async (path) => {
+      const url = await getDisplayUrl("inventory-photos", path);
+      const bytes = url ? await fetchBytes(url) : null;
+      return bytes ? await shrinkImage(bytes, maxPx) : null;
+    });
+    return new Map(unique.map((p, i) => [p, loaded[i]]));
   }
 
-  async function exportCsv() {
-    setGeneratingCsv(true);
-    try {
-      const rows: string[] = [];
-      rows.push(
-        [
-          "Location",
-          "Location photo URL",
-          "Subfolder",
-          "Subfolder photo URL",
-          "Item name",
-          "Category",
-          "Action / Notes",
-          "Warranty/Expiry date",
-          "Item photo URL",
-        ]
-          .map(csvCell)
-          .join(","),
-      );
+  function saveFile(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
 
-      // Photos are stored privately now, so a raw path won't open as a link.
-      // Resolve every distinct photo referenced into a long-lived (10 year)
-      // signed link before writing rows, since this file will be kept outside the app.
-      const uniquePaths = new Set<string>();
-      topLevelFolders.forEach((f) => {
-        if (f.photo_url) uniquePaths.add(f.photo_url);
-        (childrenByParent.get(f.id) ?? []).forEach((sf) => {
-          if (sf.photo_url) uniquePaths.add(sf.photo_url);
-        });
-      });
-      allItems.forEach((it) => {
-        if (it.photo_url) uniquePaths.add(it.photo_url);
-      });
-      const resolvedEntries = await Promise.all(
-        Array.from(uniquePaths).map(
-          async (p) => [p, await getExportUrl("inventory-photos", p)] as const,
+  // Excel: the same Inventory sheet as Settings > Export everything (inventoryExport.ts), but with a
+  // small picture of each item in the Photo column instead of a link. Click a picture for the full size.
+  async function exportXlsx() {
+    setGeneratingXlsx(true);
+    try {
+      const { rows, items } = buildInventoryRows(folders, allItems, () => "");
+      const paths = items.map((it) => it?.photo_url ?? "").filter(Boolean);
+      const loaded = await loadPhotos(paths, 200);
+      const links = new Map(
+        await Promise.all(
+          Array.from(new Set(paths)).map(
+            async (p) => [p, await getExportUrl("inventory-photos", p)] as const,
+          ),
         ),
       );
-      const urlMap = new Map(resolvedEntries);
-      const resolvePhoto = (p: string | null | undefined) => (p ? (urlMap.get(p) ?? "") : "");
-
-      function buildRow(
-        locName: string,
-        locPhoto: string | null | undefined,
-        subName: string,
-        subPhoto: string | null | undefined,
-        itemName: string,
-        category: string,
-        notes: string,
-        warranty: string,
-        itemPhoto: string | null | undefined,
-      ): string {
-        return [
-          locName,
-          resolvePhoto(locPhoto),
-          subName,
-          resolvePhoto(subPhoto),
-          itemName,
-          category,
-          notes,
-          warranty,
-          resolvePhoto(itemPhoto),
-        ]
-          .map(csvCell)
-          .join(",");
-      }
-
-      topLevelFolders.forEach((f) => {
-        const directItems = allItems.filter((i) => i.folder_id === f.id);
-        const children = childrenByParent.get(f.id) ?? [];
-
-        if (directItems.length === 0 && children.length === 0) {
-          rows.push(buildRow(f.name, f.photo_url, "", null, "", "", "", "", null));
-        }
-
-        directItems.forEach((it) => {
-          rows.push(
-            buildRow(
-              f.name,
-              f.photo_url,
-              "",
-              null,
-              it.name,
-              it.category ?? "",
-              it.action ?? "",
-              it.warranty_date ?? "",
-              it.photo_url,
-            ),
-          );
-        });
-
-        children.forEach((sf) => {
-          const subItems = allItems.filter((i) => i.folder_id === sf.id);
-          if (subItems.length === 0) {
-            rows.push(buildRow(f.name, f.photo_url, sf.name, sf.photo_url, "", "", "", "", null));
-          }
-          subItems.forEach((it) => {
-            rows.push(
-              buildRow(
-                f.name,
-                f.photo_url,
-                sf.name,
-                sf.photo_url,
-                it.name,
-                it.category ?? "",
-                it.action ?? "",
-                it.warranty_date ?? "",
-                it.photo_url,
-              ),
-            );
-          });
-        });
-      });
-
-      const csv = rows.join("\r\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `familyhub-inventory-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const spec = {
+        ...inventorySheetSpec(rows),
+        photos: {
+          key: "photo_url",
+          boxPx: 80,
+          items: toSheetPhotos(items, loaded, (p) => links.get(p) ?? undefined),
+        },
+      };
+      const mod: any = await import("exceljs");
+      const zipMod: any = await import("jszip");
+      const buffer = await buildWorkbookBuffer(
+        mod.default ?? mod,
+        zipMod.default ?? zipMod,
+        [spec],
+        "inventory",
+      );
+      saveFile(
+        new Blob([buffer], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }),
+        `familyhub-inventory-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      );
+      toast.success("Excel file downloaded");
+    } catch (err: any) {
+      toast.error("Could not create the Excel file: " + (err?.message ?? "unknown error"));
     } finally {
-      setGeneratingCsv(false);
+      setGeneratingXlsx(false);
     }
   }
 
@@ -479,198 +426,31 @@ function InventoryPage() {
     URL.revokeObjectURL(url);
   }
 
-  async function fetchImageBytes(url: string): Promise<ArrayBuffer | null> {
-    try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      return await res.arrayBuffer();
-    } catch {
-      return null;
-    }
-  }
-
-  async function mapWithConcurrency<T, R>(
-    items: T[],
-    limit: number,
-    fn: (item: T) => Promise<R>,
-  ): Promise<R[]> {
-    const results: R[] = new Array(items.length);
-    let next = 0;
-    async function worker() {
-      while (next < items.length) {
-        const i = next++;
-        results[i] = await fn(items[i]);
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-    return results;
-  }
-
   async function exportDocx() {
     setGeneratingDocx(true);
     try {
-      // Sep 22 2026 -- bundled as a real dependency instead of fetched from esm.sh
-      // at click-time (see package.json), same as the identical import in settings.tsx.
+      // Bundled as a real dependency (see package.json), same as the identical import in settings.tsx.
       const docxLib: any = await import("docx");
-      const { Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel } = docxLib;
-
-      // Collect every photo URL we need, fetch them all up front (with a concurrency cap)
-      const photoUrls = new Set<string>();
-      topLevelFolders.forEach((f) => {
-        if (f.photo_url) photoUrls.add(f.photo_url);
-        (childrenByParent.get(f.id) ?? []).forEach((sf) => {
-          if (sf.photo_url) photoUrls.add(sf.photo_url);
-        });
-      });
-      allItems.forEach((it) => {
-        if (it.photo_url) photoUrls.add(it.photo_url);
-      });
-
-      // photo_url now holds a storage path, not a fetchable link, since the
-      // bucket is private. Resolve each path to a short-lived signed URL just
-      // long enough to download the bytes, then embed the bytes themselves —
-      // the finished .docx has no dependency on any link at all.
-      const pathList = Array.from(photoUrls);
-      const signedUrls = await Promise.all(
-        pathList.map((p) => getDisplayUrl("inventory-photos", p)),
-      );
-      const fetched = await mapWithConcurrency(signedUrls, 4, (u) =>
-        u ? fetchImageBytes(u) : Promise.resolve(null),
-      );
-      const imageBytesByUrl = new Map<string, ArrayBuffer | null>();
-      pathList.forEach((path, i) => imageBytesByUrl.set(path, fetched[i]));
-
-      function imageParagraph(url: string | null, widthPx: number): any | null {
-        if (!url) return null;
-        const bytes = imageBytesByUrl.get(url);
-        if (!bytes) {
-          return new Paragraph({
-            children: [
-              new TextRun({ text: "[photo unavailable]", italics: true, color: "999999" }),
-            ],
-          });
-        }
-        try {
-          const aspect = 1; // unknown aspect ratio at this point; square-ish thumbnail is acceptable
-          return new Paragraph({
-            children: [
-              new ImageRun({
-                type: "jpg",
-                data: bytes,
-                transformation: { width: widthPx, height: Math.round(widthPx * aspect) },
-              }),
-            ],
-          });
-        } catch {
-          return new Paragraph({
-            children: [
-              new TextRun({ text: "[photo unavailable]", italics: true, color: "999999" }),
-            ],
-          });
-        }
-      }
-
-      const children: any[] = [];
-      children.push(new Paragraph({ text: "FamilyHub SG Inventory", heading: HeadingLevel.TITLE }));
-      children.push(
-        new Paragraph({
-          children: [
-            new TextRun({
-              text: `Exported ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}`,
-              italics: true,
-              color: "666666",
-            }),
-          ],
+      const paths = [
+        ...folders.map((f) => f.photo_url ?? ""),
+        ...allItems.map((i) => i.photo_url ?? ""),
+      ];
+      // Pictures are embedded (no link needed to view the finished file), shrunk to keep it a sensible size.
+      const images = await loadPhotos(paths, 360);
+      const doc = buildInventoryDocx(docxLib, {
+        exportedOn: new Date().toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
         }),
-      );
-      children.push(new Paragraph({ text: "" }));
-
-      function pushItem(it: Item, indent: number) {
-        const lines: any[] = [];
-        const nameRuns = [new TextRun({ text: it.name, bold: true })];
-        if (it.category)
-          nameRuns.push(
-            new TextRun({ text: `  (${it.category})`, italics: true, color: "666666" }),
-          );
-        lines.push(new Paragraph({ children: nameRuns, indent: { left: indent } }));
-        if (it.action)
-          lines.push(
-            new Paragraph({
-              children: [new TextRun({ text: `Notes: ${it.action}` })],
-              indent: { left: indent },
-            }),
-          );
-        if (it.warranty_date)
-          lines.push(
-            new Paragraph({
-              children: [new TextRun({ text: `Warranty/Expiry: ${it.warranty_date}` })],
-              indent: { left: indent },
-            }),
-          );
-        const img = imageParagraph(it.photo_url, 120);
-        if (img) lines.push(img);
-        lines.push(new Paragraph({ text: "" }));
-        children.push(...lines);
-      }
-
-      topLevelFolders.forEach((f) => {
-        children.push(new Paragraph({ text: f.name, heading: HeadingLevel.HEADING_1 }));
-        const fImg = imageParagraph(f.photo_url, 180);
-        if (fImg) children.push(fImg);
-
-        const directItems = allItems.filter((i) => i.folder_id === f.id);
-        const subfolders = childrenByParent.get(f.id) ?? [];
-
-        if (directItems.length === 0 && subfolders.length === 0) {
-          children.push(
-            new Paragraph({
-              children: [new TextRun({ text: "(empty)", italics: true, color: "999999" })],
-            }),
-          );
-        }
-
-        directItems.forEach((it) => pushItem(it, 0));
-
-        subfolders.forEach((sf) => {
-          children.push(new Paragraph({ text: sf.name, heading: HeadingLevel.HEADING_2 }));
-          const sfImg = imageParagraph(sf.photo_url, 150);
-          if (sfImg) children.push(sfImg);
-          const subItems = allItems.filter((i) => i.folder_id === sf.id);
-          if (subItems.length === 0) {
-            children.push(
-              new Paragraph({
-                children: [new TextRun({ text: "(empty)", italics: true, color: "999999" })],
-              }),
-            );
-          }
-          subItems.forEach((it) => pushItem(it, 360));
-        });
+        folders,
+        items: allItems,
+        images,
       });
-
-      const doc = new Document({
-        sections: [
-          {
-            properties: {
-              page: {
-                size: { width: 12240, height: 15840 },
-                margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 },
-              },
-            },
-            children,
-          },
-        ],
-      });
-
-      const blob = await Packer.toBlob(doc);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `familyhubsg-inventory-${new Date().toISOString().slice(0, 10)}.docx`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      toast.success("Master document downloaded");
+      const zipMod: any = await import("jszip");
+      const blob = await packInventoryDocx(docxLib, doc, zipMod.default ?? zipMod);
+      saveFile(blob, `familyhubsg-inventory-${new Date().toISOString().slice(0, 10)}.docx`);
+      toast.success("Word document downloaded");
     } catch (err: any) {
       toast.error("Could not generate document: " + (err?.message ?? "unknown error"));
     } finally {
@@ -962,10 +742,10 @@ function InventoryPage() {
         <Button
           variant="outline"
           className="w-full"
-          onClick={exportCsv}
-          disabled={allItems.length === 0 || generatingCsv}
+          onClick={exportXlsx}
+          disabled={allItems.length === 0 || generatingXlsx}
         >
-          {generatingCsv ? "Preparing... please wait" : "Export as spreadsheet (CSV)"}
+          {generatingXlsx ? "Preparing... please wait" : "Export as Excel (with photos)"}
         </Button>
         <Button
           variant="outline"
@@ -981,9 +761,7 @@ function InventoryPage() {
           onClick={exportDocx}
           disabled={allItems.length === 0 || generatingDocx}
         >
-          {generatingDocx
-            ? "Generating... please wait"
-            : "Export master document (Word, with photos)"}
+          {generatingDocx ? "Generating... please wait" : "Export as Word document (with photos)"}
         </Button>
         <p className="text-center text-[11px] text-muted-foreground">
           Can take up to a minute. Keep this page open.

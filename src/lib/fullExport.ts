@@ -3,6 +3,7 @@ import { recordConfigs, type FieldDef, type SelectOption } from "@/lib/recordCon
 import type { Member } from "@/hooks/useMembers";
 import { getDisplayUrl, getExportUrl } from "@/lib/storageUrls";
 import { recurrenceLabel } from "@/lib/reminderRecurrence";
+import { buildInventoryRows, inventorySheetSpec } from "@/lib/inventoryExport";
 import {
   buildWorkbookBuffer,
   toLocalWallClock,
@@ -355,32 +356,11 @@ export async function runFullExport(householdId: string, members: Member[]) {
     ),
   );
 
-  // Inventory is hand-built — its forms don't go through recordConfigs.ts,
-  // and items are nested inside locations/subfolders rather than being flat
-  // records. Walks folders the same way the inventory tab's own CSV export
-  // does (July 2026 fix — this used to just flat-map items ignoring folder
-  // structure entirely, so nothing was actually grouped by location despite
-  // this comment already claiming otherwise): top-level folders in
-  // sort_order, each one's direct items, then each subfolder (also in
-  // sort_order) and ITS items — including a placeholder row for a folder or
-  // subfolder that has no items yet, so empty locations still show up.
+  // Inventory is hand-built — its forms don't go through recordConfigs.ts, and items are nested
+  // inside locations/subfolders rather than being flat records. The row order, columns and layout
+  // live in inventoryExport.ts (shared with the Inventory tab's own exports).
   const folders = foldersRes.data ?? [];
-  const topLevelFolders = folders.filter((f: any) => f.parent_id === null);
-  const childrenByParent = new Map<string, any[]>();
-  folders.forEach((f: any) => {
-    if (f.parent_id) {
-      const arr = childrenByParent.get(f.parent_id) ?? [];
-      arr.push(f);
-      childrenByParent.set(f.parent_id, arr);
-    }
-  });
   const inventoryItems = inventoryRes.data ?? [];
-  const itemsByFolder = new Map<string, any[]>();
-  inventoryItems.forEach((it: any) => {
-    const arr = itemsByFolder.get(it.folder_id) ?? [];
-    arr.push(it);
-    itemsByFolder.set(it.folder_id, arr);
-  });
 
   // photo_url holds a private storage path, not a fetchable link. Resolve
   // every distinct one into a long-lived (10 year) signed link before
@@ -398,76 +378,15 @@ export async function runFullExport(householdId: string, members: Member[]) {
   // Shown as short clickable "Open photo" text instead of the raw signed
   // URL (which can run 100+ characters) — the real link is still fully
   // intact as the cell's hyperlink, just not forcing the column wide.
-  const photoCell = (path: string | null | undefined) => {
-    const url = path ? photoUrlMap.get(path) : null;
+  const photoCell = (it: { photo_url?: string | null }) => {
+    const url = it.photo_url ? photoUrlMap.get(it.photo_url) : null;
     return url ? { text: "Open photo", hyperlink: url } : "";
   };
 
-  const inventoryRows: ExportRow[] = [];
-  topLevelFolders.forEach((f: any) => {
-    const directItems = itemsByFolder.get(f.id) ?? [];
-    const children = childrenByParent.get(f.id) ?? [];
-    if (directItems.length === 0 && children.length === 0) {
-      inventoryRows.push({
-        location: f.name,
-        subfolder: "",
-        name: "",
-        category: "",
-        action: "",
-        warranty_date: null,
-        photo_url: "",
-      });
-    }
-    directItems.forEach((it: any) => {
-      inventoryRows.push({
-        location: f.name,
-        subfolder: "",
-        name: it.name ?? "",
-        category: it.category ?? "",
-        action: it.action ?? "",
-        warranty_date: it.warranty_date ? new Date(it.warranty_date) : null,
-        photo_url: photoCell(it.photo_url),
-      });
-    });
-    children.forEach((sf: any) => {
-      const subItems = itemsByFolder.get(sf.id) ?? [];
-      if (subItems.length === 0) {
-        inventoryRows.push({
-          location: f.name,
-          subfolder: sf.name,
-          name: "",
-          category: "",
-          action: "",
-          warranty_date: null,
-          photo_url: "",
-        });
-      }
-      subItems.forEach((it: any) => {
-        inventoryRows.push({
-          location: f.name,
-          subfolder: sf.name,
-          name: it.name ?? "",
-          category: it.category ?? "",
-          action: it.action ?? "",
-          warranty_date: it.warranty_date ? new Date(it.warranty_date) : null,
-          photo_url: photoCell(it.photo_url),
-        });
-      });
-    });
-  });
-  sheets.push({
-    name: "Inventory",
-    columns: [
-      { header: "Location", key: "location" },
-      { header: "Subfolder", key: "subfolder" },
-      { header: "Item name", key: "name" },
-      { header: "Category", key: "category" },
-      { header: "Action / Notes", key: "action" },
-      { header: "Warranty / Expiry date", key: "warranty_date", numFmt: "dd mmm yyyy" },
-      { header: "Photo (click to open — see Read Me)", key: "photo_url" },
-    ],
-    rows: inventoryRows,
-  });
+  // Rows, column order and layout come from inventoryExport.ts, shared with the Inventory tab's
+  // own exports (it walks folders in order: location, its items, then each subfolder and its items,
+  // with a placeholder row for an empty location or subfolder).
+  sheets.push(inventorySheetSpec(buildInventoryRows(folders, inventoryItems, photoCell).rows));
 
   sheets.push(
     ...buildActivitySheets({
@@ -645,96 +564,19 @@ export async function runFullBackupZip(householdId: string, members: Member[]) {
     ),
   );
 
-  // Walks folders the same way the inventory tab's own CSV export does
-  // (July 2026 fix — see the matching fix + comment in runFullExport above
-  // for the full explanation; this had the identical bug, duplicated).
   const folders = foldersRes.data ?? [];
-  // Also needed further down (by id, not by parent) to organise the actual
-  // photo FILES into a matching folder structure inside the zip — keep both
-  // maps, each serves a different lookup this function needs.
+  // Needed by id to organise the actual photo FILES into a matching folder structure inside the zip.
   const folderById = new Map(folders.map((f: any) => [f.id, f]));
-  const topLevelFolders = folders.filter((f: any) => f.parent_id === null);
-  const childrenByParent = new Map<string, any[]>();
-  folders.forEach((f: any) => {
-    if (f.parent_id) {
-      const arr = childrenByParent.get(f.parent_id) ?? [];
-      arr.push(f);
-      childrenByParent.set(f.parent_id, arr);
-    }
-  });
   const inventoryItems = inventoryRes.data ?? [];
-  const itemsByFolder = new Map<string, any[]>();
-  inventoryItems.forEach((it: any) => {
-    const arr = itemsByFolder.get(it.folder_id) ?? [];
-    arr.push(it);
-    itemsByFolder.set(it.folder_id, arr);
-  });
 
-  const inventoryRows: ExportRow[] = [];
-  topLevelFolders.forEach((f: any) => {
-    const directItems = itemsByFolder.get(f.id) ?? [];
-    const children = childrenByParent.get(f.id) ?? [];
-    if (directItems.length === 0 && children.length === 0) {
-      inventoryRows.push({
-        location: f.name,
-        subfolder: "",
-        name: "",
-        category: "",
-        action: "",
-        warranty_date: null,
-        photo_url: "",
-      });
-    }
-    directItems.forEach((it: any) => {
-      inventoryRows.push({
-        location: f.name,
-        subfolder: "",
-        name: it.name ?? "",
-        category: it.category ?? "",
-        action: it.action ?? "",
-        warranty_date: it.warranty_date ? new Date(it.warranty_date) : null,
-        photo_url: it.photo_url ? "(see Inventory Photos folder in this zip)" : "",
-      });
-    });
-    children.forEach((sf: any) => {
-      const subItems = itemsByFolder.get(sf.id) ?? [];
-      if (subItems.length === 0) {
-        inventoryRows.push({
-          location: f.name,
-          subfolder: sf.name,
-          name: "",
-          category: "",
-          action: "",
-          warranty_date: null,
-          photo_url: "",
-        });
-      }
-      subItems.forEach((it: any) => {
-        inventoryRows.push({
-          location: f.name,
-          subfolder: sf.name,
-          name: it.name ?? "",
-          category: it.category ?? "",
-          action: it.action ?? "",
-          warranty_date: it.warranty_date ? new Date(it.warranty_date) : null,
-          photo_url: it.photo_url ? "(see Inventory Photos folder in this zip)" : "",
-        });
-      });
-    });
-  });
-  sheets.push({
-    name: "Inventory",
-    columns: [
-      { header: "Location", key: "location" },
-      { header: "Subfolder", key: "subfolder" },
-      { header: "Item name", key: "name" },
-      { header: "Category", key: "category" },
-      { header: "Action / Notes", key: "action" },
-      { header: "Warranty / Expiry date", key: "warranty_date", numFmt: "dd mmm yyyy" },
-      { header: "Photo", key: "photo_url" },
-    ],
-    rows: inventoryRows,
-  });
+  // The real photos are in the zip's "Inventory Photos" folder (grouped by location), so the sheet
+  // only says which items have one.
+  sheets.push(
+    inventorySheetSpec(
+      buildInventoryRows(folders, inventoryItems, (it) => (it.photo_url ? "In zip folder" : ""))
+        .rows,
+    ),
+  );
   sheets.push(
     ...buildActivitySheets({
       reminders: remindersRes.data ?? [],

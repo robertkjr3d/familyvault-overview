@@ -12,12 +12,24 @@ export type ExportColumn = {
   numFmt?: string;
   /** Long free text (Notes, Reminder, Update note): wider column, wraps. */
   wrap?: boolean;
+  /** May be narrowed (its text wraps) when the sheet has a `fitWidth` budget; the other columns keep their full width. */
+  flex?: boolean;
 };
 export type ExportRow = Record<string, any>;
-export type SheetSpec = { name: string; columns: ExportColumn[]; rows: ExportRow[] };
+/** A small picture placed in a column of one row (JPEG bytes + its real size in pixels). */
+export type SheetPhoto = { bytes: Uint8Array; width: number; height: number; link?: string };
+export type SheetSpec = {
+  name: string;
+  columns: ExportColumn[];
+  rows: ExportRow[];
+  /** Aim for this total width (in column units) so the sheet fits one screen; only `flex` columns give way. */
+  fitWidth?: number;
+  /** Pictures shown inside cells: one entry per row (null = no picture), placed in column `key`. */
+  photos?: { key: string; boxPx: number; items: (SheetPhoto | null)[] };
+};
 
 // ─── Tunables ──────────────────────────────────────────────────────────────────
-const FONT_NAME = "Calibri";
+const FONT_NAME = "Arial"; // on every Mac and PC, so what we measure is what the person sees
 const FONT_SIZE = 11;
 const LINE_PT = 15; // height of one text line at 11pt
 const ROW_PAD_PT = 6; // breathing room above/below the text in a row
@@ -25,12 +37,15 @@ const MIN_ROW_PT = 21;
 const MAX_ROW_PT = 409; // Excel's hard maximum row height is 409.5pt
 const MAX_CELL_CHARS = 32000; // Excel's hard limit is 32,767 characters per cell
 const MAX_URL_CHARS = 2000; // Excel's hard limit for a hyperlink is 2,079 characters
-const MIN_COL = 10;
-const TEXT_CAP = 45;
+const MIN_COL = 8;
+const TEXT_CAP = 60;
+const PAD = 1.6; // column units of breathing room inside a cell (text is not indented)
+const SAFETY = 1.04; // measuring margin: another app may draw text a touch wider than we measured
 const NOTES_MIN = 30;
 const NOTES_CAP = 70;
-const HEADER_MAX_LINES = 3;
+const HEADER_MAX_LINES = 2;
 const DATE_FMT = "dd mmm yyyy";
+const DATE_UNITS_TEXT = "30 May 2026"; // widest typical result of the date format above
 
 // ─── Text measuring ────────────────────────────────────────────────────────────
 
@@ -79,6 +94,83 @@ export function wrapLineCount(text: string, widthChars: number): number {
   return total;
 }
 
+// ─── Measuring in column units (Arial 11pt; one unit = 7 px, the width Excel uses) ─────────────
+// Advance widths of Arial for ASCII 32–126, in 1/1000 em (from the metric-identical Liberation Sans).
+const ARIAL_W = [
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+  556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+  611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+  667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
+  222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+const ARIAL_EXTRA: Record<string, number> = {
+  "’": 222,
+  "‘": 222,
+  "“": 333,
+  "”": 333,
+  "–": 556,
+  "—": 1000,
+  "•": 350,
+  "…": 1000,
+  "£": 556,
+  é: 556,
+  "°": 400,
+  "×": 584,
+  "·": 333,
+};
+const PX_PER_UNIT = 7;
+const PX_PER_EM = (FONT_SIZE * 96) / 72;
+
+/** Width of one line of text in column units (Arial 11pt). Emoji and CJK count as a full em. */
+export function textUnits(s: string, bold = false): number {
+  let em = 0;
+  for (const ch of s) {
+    const cp = ch.codePointAt(0)!;
+    if (cp === 0x200d || (cp >= 0xfe00 && cp <= 0xfe0f)) continue;
+    if (cp >= 32 && cp <= 126) em += ARIAL_W[cp - 32];
+    else if (ARIAL_EXTRA[ch] != null) em += ARIAL_EXTRA[ch];
+    else if (cp >= 0x1f000 || (cp >= 0x2600 && cp <= 0x27bf) || (cp >= 0x2e80 && cp <= 0xffef))
+      em += 1150;
+    else em += 556;
+  }
+  return ((em / 1000) * PX_PER_EM * (bold ? 1.08 : 1)) / PX_PER_UNIT;
+}
+
+/** How many lines `text` takes when wrapped inside `avail` column units (explicit line breaks respected). */
+export function wrapLinesUnits(text: string, avail: number, bold = false): number {
+  const limit = Math.max(1, avail);
+  const space = textUnits(" ", bold);
+  let total = 0;
+  for (const para of text.split("\n")) {
+    if (para.trim() === "") {
+      total += 1;
+      continue;
+    }
+    let lines = 1;
+    let used = 0;
+    for (const word of para.split(/ +/)) {
+      if (word === "") continue;
+      const len = textUnits(word, bold);
+      if (len > limit) {
+        if (used > 0) lines += 1;
+        lines += Math.ceil(len / limit) - 1;
+        used = len % limit || limit;
+        continue;
+      }
+      if (used === 0) used = len;
+      else if (used + space + len <= limit) used += space + len;
+      else {
+        lines += 1;
+        used = len;
+      }
+    }
+    total += lines;
+  }
+  return total;
+}
+
+const DATE_UNITS = textUnits(DATE_UNITS_TEXT);
+
 function cellText(v: any): string {
   if (v == null) return "";
   if (v instanceof Date) return "";
@@ -87,7 +179,7 @@ function cellText(v: any): string {
 }
 
 function longestLine(s: string): number {
-  return s.split("\n").reduce((m, l) => Math.max(m, displayWidth(l)), 0);
+  return s.split("\n").reduce((m, l) => Math.max(m, textUnits(l)), 0);
 }
 
 // ─── Value clean-up ────────────────────────────────────────────────────────────
@@ -138,12 +230,13 @@ export function resolveNumFmt(col: ExportColumn, values: any[]): string | undefi
 }
 
 function formattedLength(v: number, numFmt?: string): number {
+  let text: string;
   if (numFmt === "#,##0.00") {
-    return v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).length;
-  }
-  if (numFmt === "#,##0") return v.toLocaleString("en-US", { maximumFractionDigits: 0 }).length;
-  if (numFmt === '0.00"%"') return `${v.toFixed(2)}%`.length;
-  return String(v).length;
+    text = v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  } else if (numFmt === "#,##0") text = v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  else if (numFmt === '0.00"%"') text = `${v.toFixed(2)}%`;
+  else text = String(v);
+  return textUnits(text) * SAFETY;
 }
 
 export function columnKind(col: ExportColumn, values: any[], numFmt?: string): ColumnKind {
@@ -158,18 +251,16 @@ export function columnKind(col: ExportColumn, values: any[], numFmt?: string): C
   return "text";
 }
 
-/** Smallest width at which the header wraps onto at most 3 lines without splitting a word. */
+/** Smallest width at which the (bold) header wraps onto at most 2 lines without splitting a word. */
 export function headerMinWidth(header: string): number {
-  const BOLD = 1.1;
-  const longestWord = header.split(/\s+/).reduce((m, w) => Math.max(m, displayWidth(w)), 0);
-  const total = displayWidth(header);
-  const forLines = Math.ceil((total * BOLD) / HEADER_MAX_LINES) + 3;
-  return Math.max(MIN_COL, Math.ceil(longestWord * BOLD) + 4, forLines); // +4: room for the filter button
+  const longestWord = header.split(/\s+/).reduce((m, w) => Math.max(m, textUnits(w, true)), 0);
+  const forLines = textUnits(header, true) / HEADER_MAX_LINES + 1.5; // a little slack for uneven line breaks
+  return Math.max(MIN_COL, Math.ceil(longestWord + PAD + 2), Math.ceil(forLines + PAD)); // +2: room for the filter button
 }
 
-/** Characters of ordinary text that fit on one line of a column of this width (indent + padding taken off). */
-export function bodyCharsPerLine(width: number): number {
-  return Math.max(1, Math.floor((width - 2) * 1.08));
+/** Column units available for text inside a column of this width. */
+export function bodyUnits(width: number): number {
+  return Math.max(1, width - PAD);
 }
 
 export type ColumnLayout = { width: number; kind: ColumnKind; numFmt?: string };
@@ -177,12 +268,14 @@ export type SheetLayout = {
   columns: ColumnLayout[];
   headerHeight: number;
   rowHeights: number[];
+  /** Text lines each row needs (1 = a normal single-line row). */
+  rowLines: number[];
   /** Rows whose text is taller than Excel's 409pt row limit (the text is still in the cell). */
   clippedRows: number[];
 };
 
 export function computeLayout(spec: SheetSpec): SheetLayout {
-  const cols: ColumnLayout[] = spec.columns.map((c) => {
+  const cols: (ColumnLayout & { flex: boolean; minWidth: number })[] = spec.columns.map((c) => {
     const values = spec.rows.map((r) => r[c.key]);
     const numFmt = resolveNumFmt(c, values);
     const kind = columnKind(c, values, numFmt);
@@ -190,41 +283,74 @@ export function computeLayout(spec: SheetSpec): SheetLayout {
     let content = 0;
     for (const v of values) {
       if (v == null) continue;
-      if (v instanceof Date) content = Math.max(content, 11);
+      if (v instanceof Date) content = Math.max(content, DATE_UNITS);
       else if (typeof v === "number") content = Math.max(content, formattedLength(v, numFmt));
-      else content = Math.max(content, longestLine(cellText(v)));
+      else content = Math.max(content, longestLine(cellText(v)) * SAFETY);
     }
     let width: number;
-    if (kind === "date") width = Math.max(14, content + 3, hMin);
-    else if (kind === "number") width = Math.max(12, content + 3, hMin);
-    else if (kind === "center") width = Math.max(content + 4, hMin);
+    let minWidth = hMin;
+    if (kind === "date")
+      width = Math.max(content * SAFETY + PAD + 1, hMin); // never "####"
+    else if (kind === "number")
+      width = Math.max(11, content + PAD + 1, hMin); // never "####"
+    else if (kind === "center") width = Math.max(content + PAD, hMin);
     else if (c.wrap)
-      width = content === 0 ? hMin : Math.min(NOTES_CAP, Math.max(NOTES_MIN, content + 3, hMin));
-    else width = Math.min(TEXT_CAP, Math.max(MIN_COL, content + 4, hMin));
-    return { width: Math.ceil(width), kind, numFmt };
+      width = content === 0 ? hMin : Math.min(NOTES_CAP, Math.max(NOTES_MIN, content + PAD, hMin));
+    else {
+      width = Math.min(TEXT_CAP, Math.max(MIN_COL, content + PAD, hMin));
+      if (c.flex) minWidth = Math.max(hMin, 20);
+    }
+    return { width: Math.ceil(width), kind, numFmt, flex: !!c.flex, minWidth: Math.ceil(minWidth) };
   });
+
+  // Fit-to-screen: only columns marked `flex` give way (their text wraps), by the least that is needed.
+  if (spec.fitWidth) {
+    const total = () => cols.reduce((sum, c) => sum + c.width, 0);
+    const over = total() - spec.fitWidth;
+    if (over > 0) {
+      const room = cols.reduce(
+        (sum, c) => sum + (c.flex ? Math.max(0, c.width - c.minWidth) : 0),
+        0,
+      );
+      const take = Math.min(over, room);
+      if (room > 0) {
+        for (const c of cols) {
+          if (c.flex)
+            c.width = Math.ceil(c.width - (take * Math.max(0, c.width - c.minWidth)) / room);
+        }
+      }
+    }
+  }
 
   // Header: tallest wrapped header (bold text is a little wider).
   let headerLines = 1;
   spec.columns.forEach((c, i) => {
-    headerLines = Math.max(headerLines, wrapLineCount(c.header, (cols[i].width - 2) * 0.95));
+    headerLines = Math.max(headerLines, wrapLinesUnits(c.header, bodyUnits(cols[i].width), true));
   });
   const headerHeight = Math.max(30, headerLines * LINE_PT + 10);
 
   const rowHeights: number[] = [];
+  const rowLines: number[] = [];
   const clippedRows: number[] = [];
   spec.rows.forEach((row, ri) => {
     let lines = 1;
     spec.columns.forEach((c, i) => {
       if (cols[i].kind === "date" || cols[i].kind === "number") return;
       const t = cellText(row[c.key]);
-      if (t) lines = Math.max(lines, wrapLineCount(t, bodyCharsPerLine(cols[i].width)));
+      if (t) lines = Math.max(lines, wrapLinesUnits(t, bodyUnits(cols[i].width) / SAFETY));
     });
     const wanted = lines * LINE_PT + ROW_PAD_PT;
     if (wanted > MAX_ROW_PT) clippedRows.push(ri + 2);
+    rowLines.push(lines);
     rowHeights.push(Math.min(MAX_ROW_PT, Math.max(MIN_ROW_PT, wanted)));
   });
-  return { columns: cols, headerHeight, rowHeights, clippedRows };
+  return {
+    columns: cols.map(({ width, kind, numFmt }) => ({ width, kind, numFmt })),
+    headerHeight,
+    rowHeights,
+    rowLines,
+    clippedRows,
+  };
 }
 
 // ─── Read Me content ───────────────────────────────────────────────────────────
@@ -262,7 +388,7 @@ export function readMeBlocks(context: "standalone" | "backup-zip", today: string
       },
       {
         kind: "para",
-        text: "The Inventory sheet's Photo column and each record's document links still work too (valid for up to 10 years) as a convenient shortcut, but you don't need them, since the real files are right here.",
+        text: "In the Inventory sheet, the Photo column marks which items have a photo; the photo files are in the \"Inventory Photos\" folder of this .zip, grouped by location. Each record's document links still work too (valid for up to 10 years) as a shortcut, but you don't need them, since the real files are right here.",
       },
       ...common,
     ];
@@ -371,6 +497,14 @@ function addReadMe(wb: any, sheets: SheetSpec[], context: "standalone" | "backup
   ws.headerFooter = { oddFooter: "&L&8FamilyHub SG&R&8Page &P of &N" };
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
 function addDataSheet(wb: any, spec: SheetSpec) {
   const tab = TAB_COLOURS[spec.name];
   const ws = wb.addWorksheet(
@@ -384,6 +518,18 @@ function addDataSheet(wb: any, spec: SheetSpec) {
   });
   const layout = computeLayout({ ...spec, rows });
   const nCols = spec.columns.length;
+
+  // Pictures sit in one column: every row gets the same height (the picture box), so the sheet stays even.
+  const photoColIdx = spec.photos ? spec.columns.findIndex((c) => c.key === spec.photos!.key) : -1;
+  const photoBoxPx = spec.photos?.boxPx ?? 0;
+  const photoRowPt = Math.round(((photoBoxPx + 8) * 72) / 96);
+  if (photoColIdx >= 0) {
+    layout.columns[photoColIdx].width = Math.max(
+      layout.columns[photoColIdx].width,
+      Math.ceil((photoBoxPx + 8) / PX_PER_UNIT) + 1,
+    );
+    layout.rowHeights = layout.rowHeights.map((h) => Math.max(h, photoRowPt));
+  }
 
   // An empty sheet shows a one-line "No items yet" message, so its first column must be wide enough for it.
   if (rows.length === 0) layout.columns[0].width = Math.max(layout.columns[0].width, 16);
@@ -419,12 +565,41 @@ function addDataSheet(wb: any, spec: SheetSpec) {
       if (L.numFmt) cell.numFmt = L.numFmt;
       cell.alignment = {
         wrapText: L.kind === "text" || L.kind === "center",
-        vertical: "top",
+        // Normal rows (one or two lines) are centred up/down; a tall row of long text reads best from the top.
+        vertical: layout.rowLines[ri] > 2 && photoColIdx < 0 ? "top" : "middle",
         horizontal: L.kind === "text" ? "left" : L.kind === "number" ? "right" : "center",
-        indent: L.kind === "text" || L.kind === "number" ? 1 : 0,
+        indent: 0,
       };
     });
   });
+
+  // Pictures: scaled to fit the box, centred in their cell, moving with the cell.
+  if (photoColIdx >= 0 && spec.photos) {
+    const colPx = layout.columns[photoColIdx].width * PX_PER_UNIT;
+    spec.photos.items.forEach((p, ri) => {
+      if (!p || !p.width || !p.height) return;
+      const scale = Math.min(1, photoBoxPx / p.width, photoBoxPx / p.height);
+      const w = Math.max(1, Math.round(p.width * scale));
+      const h = Math.max(1, Math.round(p.height * scale));
+      const rowPx = (layout.rowHeights[ri] * 96) / 72;
+      try {
+        const id = wb.addImage({ base64: bytesToBase64(p.bytes), extension: "jpeg" });
+        ws.addImage(id, {
+          tl: {
+            col: photoColIdx + Math.max(0, (colPx - w) / 2 / colPx),
+            row: ri + 1 + Math.max(0, (rowPx - h) / 2 / rowPx),
+          },
+          ext: { width: w, height: h },
+          editAs: "oneCell",
+          ...(p.link
+            ? { hyperlinks: { hyperlink: p.link, tooltip: "Open the full-size photo" } }
+            : {}),
+        });
+      } catch {
+        // one unreadable picture must never stop the whole export
+      }
+    });
+  }
 
   if (rows.length === 0) {
     const r2 = ws.getRow(2);
@@ -506,16 +681,21 @@ export async function buildWorkbookBuffer(
   ExcelJS: any,
   JSZipCtor: any,
   sheets: SheetSpec[],
-  context: "standalone" | "backup-zip" = "standalone",
+  context: "standalone" | "backup-zip" | "inventory" = "standalone",
 ): Promise<ArrayBuffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "FamilyHub SG";
   wb.lastModifiedBy = "FamilyHub SG";
   wb.title =
-    context === "backup-zip" ? "FamilyHub SG — Full Backup" : "FamilyHub SG — Full Data Export";
+    context === "backup-zip"
+      ? "FamilyHub SG — Full Backup"
+      : context === "inventory"
+        ? "FamilyHub SG — Home Inventory"
+        : "FamilyHub SG — Full Data Export";
   wb.created = new Date();
   wb.modified = new Date();
-  addReadMe(wb, sheets, context);
+  // The Inventory tab's own export is just the one sheet: no Read Me.
+  if (context !== "inventory") addReadMe(wb, sheets, context);
   for (const spec of sheets) addDataSheet(wb, spec);
   wb.views = [{ activeTab: 0, firstSheet: 0, visibility: "visible" }];
   const buffer: ArrayBuffer = await wb.xlsx.writeBuffer();

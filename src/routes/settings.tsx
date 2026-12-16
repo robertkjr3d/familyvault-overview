@@ -366,6 +366,7 @@ function SettingsPageInner() {
         TableRow,
         TableCell,
         WidthType,
+        VerticalAlign,
       } = docxLib;
 
       const filter = (q: any) => q.eq("household_id", activeHouseholdId);
@@ -395,26 +396,58 @@ function SettingsPageInner() {
       const ownerKeys: (string | null)[] = [...members.map((m: any) => m.id), null];
       const PAGE_WIDTH_DXA = 9360;
 
-      const cell = (text: string, opts: { bold?: boolean } = {}) =>
+      const cell = (text: string, opts: { bold?: boolean; width?: number } = {}) =>
         new TableCell({
+          ...(opts.width ? { width: { size: opts.width, type: WidthType.DXA } } : {}),
+          verticalAlign: VerticalAlign.CENTER,
+          margins: { top: 50, bottom: 50, left: 100, right: 100 },
           children: [new Paragraph({ children: [new TextRun({ text, bold: !!opts.bold })] })],
         });
 
-      const headerRow = (labels: string[]) =>
-        new TableRow({ children: labels.map((l) => cell(l, { bold: true })) });
+      const headerRow = (labels: string[], widths: number[]) =>
+        new TableRow({
+          tableHeader: true,
+          cantSplit: true,
+          children: labels.map((l, i) => cell(l, { bold: true, width: widths[i] })),
+        });
 
-      const dataRow = (values: string[], opts: { bold?: boolean } = {}) =>
-        new TableRow({ children: values.map((v) => cell(v, opts)) });
+      const dataRow = (values: string[], widths: number[], opts: { bold?: boolean } = {}) =>
+        new TableRow({
+          cantSplit: true,
+          children: values.map((v, i) => cell(v, { ...opts, width: widths[i] })),
+        });
+
+      // Column widths follow the longest text in each column (never equal slices of the page),
+      // so a short column like "Owner" does not waste space a long "Name" column needs.
+      const columnWidths = (labels: string[], rows: string[][]) => {
+        const weight = labels.map((l, i) => {
+          const longest = Math.max(
+            l.length * 0.8,
+            ...rows.map((r) =>
+              Math.max(
+                ...String(r[i] ?? "")
+                  .split("\n")
+                  .map((x) => x.length),
+              ),
+            ),
+          );
+          return Math.min(38, Math.max(7, longest));
+        });
+        const sum = weight.reduce((a, b) => a + b, 0);
+        const widths = weight.map((w) => Math.floor((PAGE_WIDTH_DXA * w) / sum));
+        widths[widths.length - 1] += PAGE_WIDTH_DXA - widths.reduce((a, b) => a + b, 0);
+        return widths;
+      };
 
       const makeTable = (labels: string[], rows: string[][], totalRow?: string[]) => {
-        const colWidth = Math.floor(PAGE_WIDTH_DXA / labels.length);
+        const widths = columnWidths(labels, totalRow ? [...rows, totalRow] : rows);
         return new Table({
-          width: { size: 100, type: WidthType.PERCENTAGE },
-          columnWidths: labels.map(() => colWidth),
+          width: { size: PAGE_WIDTH_DXA, type: WidthType.DXA },
+          columnWidths: widths,
           rows: [
-            headerRow(labels),
-            ...rows.map((r) => dataRow(r)),
-            ...(totalRow ? [dataRow(totalRow, { bold: true })] : []),
+            headerRow(labels, widths),
+            ...rows.map((r) => dataRow(r, widths)),
+            ...(totalRow ? [dataRow(totalRow, widths, { bold: true })] : []),
           ],
         });
       };
@@ -1556,8 +1589,8 @@ function SettingsPageInner() {
           </div>
           {isDemoHouseholdActive ? (
             <p className="mt-2 text-xs text-muted-foreground">
-              The tour adds a real record, so it runs in your own household, not
-              the Demo Household. Switch back to your household to take it.
+              The tour adds a real record, so it runs in your own household, not the Demo Household.
+              Switch back to your household to take it.
             </p>
           ) : (
             !hasLoanForTour && (
