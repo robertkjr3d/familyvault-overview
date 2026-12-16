@@ -599,7 +599,8 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
  */
 export async function packInventoryDocx(lib: any, doc: any, JSZipCtor: any): Promise<Blob> {
   const type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-  const raw: Uint8Array = await lib.Packer.toBuffer(doc);
+  // "uint8array" works in every browser; toBuffer() needs Node and fails in a browser ("nodebuffer is not supported").
+  const raw: Uint8Array = await lib.Packer.pack(doc, "uint8array");
   try {
     const zip = await JSZipCtor.loadAsync(raw);
     const xml: string = await zip.file("word/document.xml").async("string");

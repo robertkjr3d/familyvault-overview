@@ -241,6 +241,23 @@ describe("Word document", () => {
     for (const a of new Set(anchors)) expect(marks).toContain(a);
     expect(xml).toContain("3 locations");
   });
+  it("packs the file without any Node-only call (a browser has no nodebuffer)", async () => {
+    const doc = buildInventoryDocx(docxLib, { exportedOn: "x", folders, items, images });
+    const browserLike = {
+      Packer: {
+        pack: docxLib.Packer.pack.bind(docxLib.Packer),
+        toBuffer: () => {
+          throw new Error("nodebuffer is not supported by this platform");
+        },
+        toBlob: () => {
+          throw new Error("not expected");
+        },
+      },
+    };
+    const blob = await packInventoryDocx(browserLike, doc, JSZip);
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    expect(Object.keys(zip.files)).toContain("word/document.xml");
+  });
   it("keeps each photo's real shape instead of forcing a square", async () => {
     const { xml } = await xmlOf({ exportedOn: "x", folders, items, images });
     const ext = [...xml.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g)].map((m) => [+m[1], +m[2]]);
