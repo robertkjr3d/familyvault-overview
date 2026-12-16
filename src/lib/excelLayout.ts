@@ -39,7 +39,7 @@ const MAX_CELL_CHARS = 32000; // Excel's hard limit is 32,767 characters per cel
 const MAX_URL_CHARS = 2000; // Excel's hard limit for a hyperlink is 2,079 characters
 const MIN_COL = 8;
 const TEXT_CAP = 60;
-const PAD = 1.6; // column units of breathing room inside a cell (text is not indented)
+const PAD = 2.4; // column units of room in a cell: a one-step indent (about 1.2) plus a little air on the right
 const SAFETY = 1.04; // measuring margin: another app may draw text a touch wider than we measured
 const NOTES_MIN = 30;
 const NOTES_CAP = 70;
@@ -94,7 +94,7 @@ export function wrapLineCount(text: string, widthChars: number): number {
   return total;
 }
 
-// ─── Measuring in column units (Arial 11pt; one unit = 7 px, the width Excel uses) ─────────────
+// ─── Measuring in column units (Arial 11pt; one unit = 8 px, see PX_PER_UNIT) ─────────────
 // Advance widths of Arial for ASCII 32–126, in 1/1000 em (from the metric-identical Liberation Sans).
 const ARIAL_W = [
   278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
@@ -118,7 +118,9 @@ const ARIAL_EXTRA: Record<string, number> = {
   "×": 584,
   "·": 333,
 };
-const PX_PER_UNIT = 7;
+// One column unit = the widest digit of the workbook's default font. We make that Arial 11pt (8 px) in
+// useArialAsDefaultFont below, so Excel and Apple Numbers both draw a unit 8 px wide and agree on widths.
+const PX_PER_UNIT = 8;
 const PX_PER_EM = (FONT_SIZE * 96) / 72;
 
 /** Width of one line of text in column units (Arial 11pt). Emoji and CJK count as a full em. */
@@ -454,7 +456,7 @@ function addReadMe(wb: any, sheets: SheetSpec[], context: "standalone" | "backup
     const cell = row.getCell(2);
     cell.value = b.text;
     cell.alignment = { wrapText: true, vertical: "top", horizontal: "left" };
-    const lines = wrapLineCount(b.text, (WIDTH - 2) * (b.kind === "title" ? 0.6 : 1.1));
+    const lines = wrapLinesUnits(b.text, (WIDTH - 2) / SAFETY);
     if (b.kind === "title") {
       cell.font = { name: FONT_NAME, size: 18, bold: true, color: { argb: NAVY } };
       row.height = 30;
@@ -568,7 +570,7 @@ function addDataSheet(wb: any, spec: SheetSpec) {
         // Normal rows (one or two lines) are centred up/down; a tall row of long text reads best from the top.
         vertical: layout.rowLines[ri] > 2 && photoColIdx < 0 ? "top" : "middle",
         horizontal: L.kind === "text" ? "left" : L.kind === "number" ? "right" : "center",
-        indent: 0,
+        indent: L.kind === "text" || L.kind === "number" ? 1 : 0,
       };
     });
   });
@@ -636,6 +638,24 @@ function addDataSheet(wb: any, spec: SheetSpec) {
 }
 
 /**
+ * ExcelJS writes Calibri as the workbook's default ("Normal") font, and Excel sizes every column in units of
+ * that font's digit width. Our text is Arial, so make Arial the default too: column widths then mean the same
+ * thing in Excel and Numbers, and the widths we measure for Arial are the widths people see.
+ */
+async function useArialAsDefaultFont(zip: any): Promise<void> {
+  const f = zip.file("xl/styles.xml");
+  if (!f) return;
+  const xml: string = await f.async("string");
+  const start = xml.indexOf("<font>");
+  const end = xml.indexOf("</font>", start);
+  if (start < 0 || end < 0) return;
+  const first = xml.slice(start, end);
+  if (!first.includes('val="Calibri"')) return;
+  const fixed = first.replace('val="Calibri"', 'val="Arial"').replace(/<scheme val="minor"\/>/, "");
+  zip.file("xl/styles.xml", xml.slice(0, start) + fixed + xml.slice(end));
+}
+
+/**
  * Excel puts a green "number stored as text" triangle on every digit-only text cell
  * (policy numbers, last-4 digits). Those are meant to be text, so tell Excel to ignore it.
  * Edits the saved file; on ANY problem the original file is returned unchanged.
@@ -646,6 +666,7 @@ export async function silenceNumberAsTextWarnings(
 ): Promise<ArrayBuffer> {
   try {
     const zip = await JSZipCtor.loadAsync(buffer);
+    await useArialAsDefaultFont(zip);
     const tag =
       '<ignoredErrors><ignoredError sqref="A1:XFD1048576" numberStoredAsText="1"/></ignoredErrors>';
     // Per the file format, <ignoredErrors> comes after the page setup / header-footer / breaks

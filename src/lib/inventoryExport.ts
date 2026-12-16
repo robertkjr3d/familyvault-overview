@@ -33,11 +33,11 @@ export const INVENTORY_COLUMNS: ExportColumn[] = [
 ];
 
 /**
- * About one laptop screen (column units, 7 px each). Everything up to the Photo column is about 140 for typical
+ * About one laptop screen (column units, 8 px each). Everything up to the Photo column is about 132 for typical
  * data, so it shows without sideways scrolling; Warranty is last. If long notes push the sheet past this, only
  * the Action / Notes column narrows (its text wraps).
  */
-export const INVENTORY_FIT_WIDTH = 160;
+export const INVENTORY_FIT_WIDTH = 150;
 
 export type InventoryRowsResult = {
   rows: ExportRow[];
@@ -618,4 +618,23 @@ export async function packInventoryDocx(lib: any, doc: any, JSZipCtor: any): Pro
   } catch {
     return new Blob([raw as BlobPart], { type });
   }
+}
+
+/**
+ * For the Inventory tab's Excel with pictures: a small "Link" column right after the picture. Putting the
+ * link on the picture itself makes Numbers draw a green arrow over the photo, so it gets its own cell.
+ */
+export function withPhotoLinkColumn(
+  spec: SheetSpec,
+  refs: (InvItem | null)[],
+  linkFor: (path: string) => string | undefined,
+): SheetSpec {
+  const at = spec.columns.findIndex((c) => c.key === "photo_url");
+  const columns = [...spec.columns];
+  columns.splice(at + 1, 0, { header: "Link", key: "photo_link" });
+  const rows = spec.rows.map((r, i) => {
+    const url = refs[i]?.photo_url ? linkFor(refs[i]!.photo_url!) : undefined;
+    return { ...r, photo_link: url ? { text: "Link", hyperlink: url } : "" };
+  });
+  return { ...spec, columns, rows };
 }

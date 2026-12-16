@@ -49,6 +49,7 @@ import {
   packInventoryDocx,
   shrinkImage,
   toSheetPhotos,
+  withPhotoLinkColumn,
   type LoadedImage,
 } from "@/lib/inventoryExport";
 import { buildWorkbookBuffer } from "@/lib/excelLayout";
@@ -345,12 +346,13 @@ function InventoryPage() {
           ),
         ),
       );
+      // The link sits in its own "Link" column, not on the picture (Numbers draws a green arrow over it).
       const spec = {
-        ...inventorySheetSpec(rows),
+        ...withPhotoLinkColumn(inventorySheetSpec(rows), items, (p) => links.get(p) ?? undefined),
         photos: {
           key: "photo_url",
           boxPx: 80,
-          items: toSheetPhotos(items, loaded, (p) => links.get(p) ?? undefined),
+          items: toSheetPhotos(items, loaded),
         },
       };
       const mod: any = await import("exceljs");

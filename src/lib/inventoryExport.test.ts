@@ -11,6 +11,7 @@ import {
   packInventoryDocx,
   readImageInfo,
   toSheetPhotos,
+  withPhotoLinkColumn,
   type InvFolder,
   type InvItem,
   type LoadedImage,
@@ -104,8 +105,8 @@ describe("inventory sheet layout", () => {
       0,
       INVENTORY_COLUMNS.findIndex((c) => c.key === "photo_url") + 1,
     );
-    // 7 px per unit: about 1,000 px, the part of the sheet the owner could see on his screen
-    expect(upToPhoto.reduce((s, c) => s + c.width, 0)).toBeLessThanOrEqual(145);
+    // 8 px per unit: about 1,000 px, the part of the sheet the owner could see on his screen
+    expect(upToPhoto.reduce((s, c) => s + c.width, 0)).toBeLessThanOrEqual(136);
     expect(L.columns.reduce((s, c) => s + c.width, 0)).toBeLessThanOrEqual(INVENTORY_FIT_WIDTH);
   });
   it("sizes a column to its longest item with little spare room", () => {
@@ -130,7 +131,7 @@ describe("inventory sheet layout", () => {
     await wb.xlsx.load(await buildWorkbookBuffer(ExcelJS, JSZip, [spec], "inventory"));
     const ws = wb.getWorksheet("Inventory")!;
     expect(ws.getCell("A2").alignment?.vertical).toBe("middle");
-    expect(ws.getCell("C3").alignment?.indent ?? 0).toBe(0);
+    expect(ws.getCell("C3").alignment?.indent).toBe(1);
   });
 });
 
@@ -173,6 +174,45 @@ describe("pictures in the Excel sheet", () => {
       [photoCol, 1],
       [photoCol, 3],
     ]);
+  });
+});
+
+describe("photo link column and default font", () => {
+  it("puts a small Link column right after the picture, and no link on the picture itself", async () => {
+    const { rows, items: refs } = buildInventoryRows(folders, items, () => "");
+    const spec: SheetSpec = {
+      ...withPhotoLinkColumn(inventorySheetSpec(rows), refs, (p) => "https://x.test/" + p),
+      photos: {
+        key: "photo_url",
+        boxPx: 80,
+        items: toSheetPhotos(
+          refs,
+          new Map([["a.jpg", { bytes: JPEG_40x30, info: { type: "jpg", width: 40, height: 30 } }]]),
+        ),
+      },
+    };
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await buildWorkbookBuffer(ExcelJS, JSZip, [spec], "inventory"));
+    const ws = wb.getWorksheet("Inventory")!;
+    const headers = (ws.getRow(1).values as any[]).slice(1);
+    const at = headers.indexOf("Photo");
+    expect(headers[at + 1]).toBe("Link");
+    expect(headers[at + 2]).toBe("Warranty / Expiry date");
+    expect((ws.getCell(2, at + 2).value as any).text).toBe("Link");
+    expect((ws.getCell(2, at + 2).value as any).hyperlink).toBe("https://x.test/a.jpg");
+    expect(ws.getCell(7, at + 2).value ?? "").toBe(""); // empty location: no link
+    const xml = await (await JSZip.loadAsync(await wb.xlsx.writeBuffer()))
+      .file("xl/drawings/_rels/drawing1.xml.rels")!
+      .async("string");
+    expect(xml).not.toContain("https://x.test"); // nothing hyperlinked on the picture
+  });
+  it("makes Arial the workbook's default font so a column unit is 8 px in Excel and Numbers", async () => {
+    const buf = await buildWorkbookBuffer(ExcelJS, JSZip, [inventorySheetSpec([])], "inventory");
+    const styles = await (await JSZip.loadAsync(buf)).file("xl/styles.xml")!.async("string");
+    const firstFont = styles.slice(styles.indexOf("<font>"), styles.indexOf("</font>"));
+    expect(firstFont).toContain('val="Arial"');
+    expect(firstFont).not.toContain("Calibri");
+    expect(firstFont).not.toContain("scheme");
   });
 });
 

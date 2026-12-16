@@ -8,6 +8,7 @@ import {
   computeLayout,
   displayWidth,
   headerMinWidth,
+  textUnits,
   resolveNumFmt,
   toLocalWallClock,
   wrapLineCount,
@@ -110,8 +111,9 @@ describe("column and header sizing", () => {
       rows: [{ d: new Date(Date.UTC(2026, 0, 1)), m: 12345678.9 }],
     };
     const L = computeLayout(spec);
-    expect(L.columns[0].width).toBeGreaterThanOrEqual(11 + 3);
-    expect(L.columns[1].width).toBeGreaterThanOrEqual("12,345,678.90".length + 3);
+    // room for the real drawn width of the text (8 px per unit) plus a margin
+    expect(L.columns[0].width).toBeGreaterThanOrEqual(textUnits("30 May 2026") + 2);
+    expect(L.columns[1].width).toBeGreaterThanOrEqual(textUnits("12,345,678.90") + 2);
   });
   it("makes taller rows for wrapped text and never exceeds Excel's row limit", () => {
     const spec: SheetSpec = {
