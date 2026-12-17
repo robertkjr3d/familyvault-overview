@@ -360,24 +360,11 @@ export function computeLayout(spec: SheetSpec): SheetLayout {
 export type ReadMeBlock = { kind: "title" | "subtitle" | "heading" | "para"; text: string };
 
 export function readMeBlocks(context: "standalone" | "backup-zip", today: string): ReadMeBlock[] {
-  const common: ReadMeBlock[] = [
+  const tail: ReadMeBlock[] = [
     {
       kind: "para",
-      text: "Also included: the detailed Notes on each record, plus a Reminders sheet and an Updates sheet (the dated update log).",
+      text: "Not included: cash-flow events, estate checklist ticks and projection assumptions. Notes longer than about 25 lines are cut short in the cell; the full text is in the formula bar. This is for your own records and is not financial advice.",
     },
-    {
-      kind: "para",
-      text: "Not included: planned one-off cash-flow events, estate checklist ticks, and your projection assumptions (income, growth rates, etc.).",
-    },
-    {
-      kind: "para",
-      text: "Very long notes (more than about 25 lines) show only their first part inside the cell, because Excel cannot make a row taller. The full text is still saved in the cell: click it and read it in the formula bar, or open that record in the app.",
-    },
-    {
-      kind: "para",
-      text: "Each sheet is safe to delete if you don't need it. They are independent.",
-    },
-    { kind: "para", text: "This export is for your own records and is not financial advice." },
   ];
   if (context === "backup-zip") {
     return [
@@ -386,13 +373,13 @@ export function readMeBlocks(context: "standalone" | "backup-zip", today: string
       { kind: "heading", text: "What this is" },
       {
         kind: "para",
-        text: 'Every record from every tab in the app, as one sheet per tab, plus the actual photo and document files themselves, included alongside this spreadsheet in the "Documents" and "Inventory Photos" folders of this .zip. This backup is fully self-contained: nothing in it depends on FamilyHub SG, Supabase, or any link ever again.',
+        text: 'One sheet per tab of the app, plus the real photo and document files in the "Documents" and "Inventory Photos" folders of this .zip. Nothing here depends on FamilyHub SG or on any link. The Inventory sheet shows which items have a photo; the files are grouped by location.',
       },
       {
         kind: "para",
-        text: "In the Inventory sheet, the Photo column marks which items have a photo; the photo files are in the \"Inventory Photos\" folder of this .zip, grouped by location. Each record's document links still work too (valid for up to 10 years) as a shortcut, but you don't need them, since the real files are right here.",
+        text: "Also included: each record's Notes, a Reminders sheet and an Updates log.",
       },
-      ...common,
+      ...tail,
     ];
   }
   return [
@@ -401,17 +388,13 @@ export function readMeBlocks(context: "standalone" | "backup-zip", today: string
     { kind: "heading", text: "What this is" },
     {
       kind: "para",
-      text: "Every record from every tab in the app, as one sheet per tab, with names instead of internal IDs and real numbers and dates you can sort, filter and calculate with directly in Excel or Google Sheets.",
+      text: "One sheet per tab of the app, with real numbers and dates you can sort, filter and calculate with in Excel or Google Sheets. Also included: each record's Notes, a Reminders sheet and an Updates log.",
     },
     {
       kind: "para",
-      text: "What's NOT included in this version: the actual photo and document FILES (for example inventory photos and insurance policy PDFs). Instead, each has a private link (see the Inventory sheet's Photo column and each record's documents) that opens the real file directly, valid for up to 10 years from when this export was generated. Treat these links like a shared cloud storage link: anyone with the exact link can open it, so avoid forwarding this file to anyone you wouldn't want to have that access.",
+      text: 'Photos and documents are not in this file. Each has a private link that works for 10 years, and anyone with the link can open it, so do not forward this file. For the real files, use "Download full backup (.zip)" in Settings → Data.',
     },
-    {
-      kind: "para",
-      text: 'If you would rather have the actual files themselves, with nothing depending on a link or on FamilyHub SG still running, use "Download full backup (.zip)" from Settings → Data instead. It includes this same spreadsheet plus every photo and document as real files.',
-    },
-    ...common,
+    ...tail,
   ];
 }
 
