@@ -192,7 +192,8 @@ describe("photo link column and default font", () => {
       },
     };
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(await buildWorkbookBuffer(ExcelJS, JSZip, [spec], "inventory"));
+    const built = await buildWorkbookBuffer(ExcelJS, JSZip, [spec], "inventory");
+    await wb.xlsx.load(built);
     const ws = wb.getWorksheet("Inventory")!;
     const headers = (ws.getRow(1).values as any[]).slice(1);
     const at = headers.indexOf("Photo");
@@ -200,8 +201,13 @@ describe("photo link column and default font", () => {
     expect(headers[at + 2]).toBe("Warranty / Expiry date");
     expect((ws.getCell(2, at + 2).value as any).text).toBe("Link");
     expect((ws.getCell(2, at + 2).value as any).hyperlink).toBe("https://x.test/a.jpg");
+    // hovering shows which website the link opens
+    const sheetXml = await (await JSZip.loadAsync(built))
+      .file("xl/worksheets/sheet1.xml")!
+      .async("string");
+    expect(sheetXml).toMatch(/<hyperlink [^>]*tooltip="Opens x\.test/);
     expect(ws.getCell(7, at + 2).value ?? "").toBe(""); // empty location: no link
-    const xml = await (await JSZip.loadAsync(await wb.xlsx.writeBuffer()))
+    const xml = await (await JSZip.loadAsync(built))
       .file("xl/drawings/_rels/drawing1.xml.rels")!
       .async("string");
     expect(xml).not.toContain("https://x.test"); // nothing hyperlinked on the picture
@@ -236,7 +242,9 @@ describe("Word document", () => {
     expect(new Set(ids).size).toBe(ids.length); // Word needs every bookmark number to be unique
     const marks = [...xml.matchAll(/<w:bookmarkStart[^>]*w:name="([^"]+)"/g)].map((m) => m[1]);
     // 5 places in the contents + a "Contents" link back from each of the 3 locations
-    expect(anchors.filter((a) => a.startsWith("place_"))).toHaveLength(5);
+    expect(anchors.filter((a) => a !== "contents_top")).toHaveLength(5);
+    expect(marks).toContain("Metal_cabinet_2"); // readable names, not place_12
+    expect(marks.every((m) => /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(m))).toBe(true);
     expect(anchors).toContain("contents_top");
     for (const a of new Set(anchors)) expect(marks).toContain(a);
     expect(xml).toContain("3 locations");
@@ -273,6 +281,7 @@ describe("Word document", () => {
     expect(xml).toContain("01 Aug 2028");
     expect(xml).toContain("<w:tblHeader");
     expect(xml).toContain("(empty)"); // the empty location
+    expect(xml).not.toContain("<w:pBdr>"); // no rule lines under headings (they looked uneven)
   });
   it("drops the Photo column when no item has a photo", async () => {
     const noPhotos = items.map((i) => ({ ...i, photo_url: null }));

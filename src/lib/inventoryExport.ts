@@ -313,25 +313,40 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
   const showPhotoCol = data.items.some((it) => it.photo_url);
   const colW = showPhotoCol ? [1800, 4900, TEXT_W - 1800 - 4900] : [5400, TEXT_W - 5400];
 
-  const run = (text: string, o: Record<string, any> = {}) => new TextRun({ text, ...o });
+  // Arial is named on every run: Apple Pages ignores the document default for bold text and shows a serif font.
+  const run = (text: string, o: Record<string, any> = {}) =>
+    new TextRun({ text, font: "Arial", ...o });
   const link = (anchor: string, text: string, o: Record<string, any> = {}) =>
     new InternalHyperlink({
       anchor,
       children: [run(text, { color: "1F5FBF", underline: {}, ...o })],
     });
 
+  // Bookmark names show up when a viewer such as Pages says "Go to bookmark", so they are readable:
+  // "Metal_cabinet_3". Letters, digits and underscore only (Word's rule), unique, at most 40 characters.
   let nextId = 0;
   const idOf = new Map<string, string>();
+  const nameOf = new Map(data.folders.map((f) => [f.id, f.name]));
   const anchorFor = (folderId: string) => {
     let a = idOf.get(folderId);
     if (!a) {
-      a = `place_${++nextId}`;
+      const slug =
+        (nameOf.get(folderId) ?? "place")
+          .normalize("NFKD")
+          .replace(/[^A-Za-z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "")
+          .slice(0, 30) || "place";
+      a = `${/^[A-Za-z]/.test(slug) ? slug : "p_" + slug}_${++nextId}`;
       idOf.set(folderId, a);
     }
     return a;
   };
 
-  function picture(path: string | null | undefined, boxPx: number): any | null {
+  function picture(
+    path: string | null | undefined,
+    boxPx: number,
+    align: any = AlignmentType.CENTER,
+  ): any | null {
     if (!path) return null;
     const img = data.images.get(path);
     if (!img) {
@@ -343,7 +358,8 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
     const scale = Math.min(1, boxPx / Math.max(width, height));
     try {
       return new Paragraph({
-        alignment: AlignmentType.CENTER,
+        alignment: align,
+        spacing: { before: 40, after: 160 },
         children: [
           new ImageRun({
             type,
@@ -457,7 +473,7 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
   // Contents (clickable)
   children.push(
     new Paragraph({
-      spacing: { after: 80 },
+      spacing: { before: 120, after: 120 },
       children: [
         new Bookmark({
           id: "contents_top",
@@ -466,10 +482,10 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
       ],
     }),
   );
-  top.forEach((f) => {
+  top.forEach((f, i) => {
     children.push(
       new Paragraph({
-        spacing: { after: 20 },
+        spacing: { before: i === 0 ? 0 : 140, after: 50 },
         children: [
           link(anchorFor(f.id), f.name, { bold: true }),
           run(`   ${countTop(f)}`, { color: GREY, size: 18 }),
@@ -479,9 +495,10 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
     (childrenByParent.get(f.id) ?? []).forEach((sf) => {
       children.push(
         new Paragraph({
-          indent: { left: 360 },
-          spacing: { after: 10 },
+          // Leading spaces rather than a paragraph indent: every viewer (Word, Pages, Google Docs) keeps them.
+          spacing: { after: 40 },
           children: [
+            run("\u2003\u2003"),
             link(anchorFor(sf.id), sf.name, { size: 20 }),
             run(`   ${countIn(sf.id)}`, { color: GREY, size: 18 }),
           ],
@@ -501,8 +518,7 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
         heading: HeadingLevel.HEADING_1,
         keepNext: true,
         tabStops: [{ type: TabStopType.RIGHT, position: TEXT_W }],
-        border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: NAVY, space: 2 } },
-        spacing: { before: idx === 0 ? 120 : 360, after: 120 },
+        spacing: { before: idx === 0 ? 120 : 480, after: 160 },
         children: [
           new Bookmark({
             id: anchorFor(f.id),
@@ -512,10 +528,8 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
         ],
       }),
     );
-    const fp = picture(f.photo_url, 150);
-    if (fp) {
-      children.push(fp, spacer(80));
-    }
+    const fp = picture(f.photo_url, 150, AlignmentType.LEFT);
+    if (fp) children.push(fp);
     if (direct.length === 0 && subs.length === 0) {
       children.push(new Paragraph({ children: [run("(empty)", { italics: true, color: GREY })] }));
     }
@@ -539,8 +553,8 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
           ],
         }),
       );
-      const sp = picture(sf.photo_url, 120);
-      if (sp) children.push(sp, spacer(60));
+      const sp = picture(sf.photo_url, 120, AlignmentType.LEFT);
+      if (sp) children.push(sp);
       if (sub.length === 0) {
         children.push(
           new Paragraph({ children: [run("(empty)", { italics: true, color: GREY })] }),

@@ -507,6 +507,21 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
+/** Hovering a link shows where it goes (the website's name), so nobody has to click blind. */
+function withLinkTooltip(v: any): any {
+  if (v && typeof v === "object" && typeof v.hyperlink === "string" && !v.tooltip) {
+    try {
+      return {
+        ...v,
+        tooltip: `Opens ${new URL(v.hyperlink).host} (private link: keep it to yourself)`,
+      };
+    } catch {
+      return v;
+    }
+  }
+  return v;
+}
+
 function addDataSheet(wb: any, spec: SheetSpec) {
   const tab = TAB_COLOURS[spec.name];
   const ws = wb.addWorksheet(
@@ -558,7 +573,7 @@ function addDataSheet(wb: any, spec: SheetSpec) {
       const cell = xr.getCell(i + 1);
       const L = layout.columns[i];
       const v = row[c.key];
-      if (v != null) cell.value = v;
+      if (v != null) cell.value = withLinkTooltip(v);
       cell.font =
         v && typeof v === "object" && "hyperlink" in v
           ? { name: FONT_NAME, size: FONT_SIZE, color: { argb: "FF1F5FBF" }, underline: true }
