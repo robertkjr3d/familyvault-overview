@@ -289,6 +289,7 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
     TabStopType,
     Footer,
     PageNumber,
+    PageBreak,
   } = lib;
 
   const top = data.folders.filter((f) => f.parent_id === null);
@@ -359,8 +360,7 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
     try {
       return new Paragraph({
         alignment: align,
-        keepNext: true,
-        spacing: { before: 40, after: 160 },
+        spacing: { before: 40, after: 60 },
         children: [
           new ImageRun({
             type,
@@ -393,8 +393,14 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
       ...extra,
     });
 
-  function itemTable(items: InvItem[]): any {
-    const head = new TableRow({
+  const nCols = showPhotoCol ? 3 : 2;
+
+  // The whole inventory is ONE table (a heading band per place, then its items). Apple Pages moved
+  // separate tables, headings and photos onto pages of their own and ignored keep-with-next, so nothing
+  // here relies on page-break hints: a place's heading and photo share one table row, and the table
+  // simply flows from row to row.
+  const columnHeadRow = () =>
+    new TableRow({
       tableHeader: true,
       cantSplit: true,
       children: [
@@ -404,122 +410,112 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
       ].map(([label, w]: any) =>
         cell(
           w,
-          [
-            new Paragraph({
-              keepNext: true,
-              children: [run(label, { bold: true, size: 18, color: NAVY })],
-            }),
-          ],
+          [new Paragraph({ children: [run(label, { bold: true, size: 18, color: NAVY })] })],
           { shading: { type: ShadingType.CLEAR, fill: "EEF2F7", color: "auto" } },
         ),
       ),
     });
-    const rows = items.map((it) => {
-      const itemCell = [
-        new Paragraph({ children: [run(it.name ?? "", { bold: true })] }),
-        ...(it.category
-          ? [new Paragraph({ children: [run(it.category, { color: GREY, size: 18 })] })]
-          : []),
-      ];
-      const notes: any[] = [];
-      if (it.action) {
-        it.action
-          .split(/\r?\n/)
-          .forEach((ln) => notes.push(new Paragraph({ children: [run(ln)] })));
-      }
-      if (it.warranty_date) {
-        notes.push(
-          new Paragraph({
-            children: [
-              run("Warranty / expiry: ", { color: GREY, size: 18 }),
-              run(fmtDate(it.warranty_date), { bold: true, size: 18 }),
-            ],
-          }),
-        );
-      }
-      if (notes.length === 0) notes.push(new Paragraph({ children: [] }));
-      const photo = it.photo_url ? picture(it.photo_url, PHOTO_BOX_PX) : null;
-      return new TableRow({
-        cantSplit: true,
-        children: [
-          ...(showPhotoCol ? [cell(colW[0], [photo ?? new Paragraph({ children: [] })])] : []),
-          cell(colW[showPhotoCol ? 1 : 0], itemCell),
-          cell(colW[showPhotoCol ? 2 : 1], notes),
-        ],
-      });
-    });
-    return new Table({
-      width: { size: TEXT_W, type: WidthType.DXA },
-      columnWidths: colW,
-      rows: [head, ...rows],
-    });
-  }
 
-  // A gap of an exact height. Word, Pages and Google Docs all keep it, whereas "space before/after"
-  // on ordinary paragraphs is dropped or squeezed by some viewers.
+  /** A band across the table: the place's name, its item count and its photo, all in one row. */
+  const placeRow = (
+    level: 1 | 2,
+    f: InvFolder,
+    count: number,
+    photoPath: string | null | undefined,
+  ) => {
+    const heading = new Paragraph({
+      heading: level === 1 ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2,
+      tabStops: [{ type: TabStopType.RIGHT, position: TEXT_W - 220 }],
+      spacing: { before: 0, after: photoPath ? 100 : 0 },
+      children: [
+        new Bookmark({
+          id: anchorFor(f.id),
+          children: [run(f.name, { bold: true, size: level === 1 ? 30 : 24, color: NAVY })],
+        }),
+        run(`   ${count} ${count === 1 ? "item" : "items"}`, { color: GREY, size: 18 }),
+        ...(level === 1 ? [run("\t"), link("contents_top", "Contents ↑", { size: 16 })] : []),
+      ],
+    });
+    const pic = picture(photoPath, level === 1 ? 150 : 120, AlignmentType.LEFT);
+    const topEdge = {
+      style: BorderStyle.SINGLE,
+      size: level === 1 ? 18 : 8,
+      color: NAVY,
+    };
+    return new TableRow({
+      cantSplit: true,
+      children: [
+        new TableCell({
+          columnSpan: nCols,
+          width: { size: TEXT_W, type: WidthType.DXA },
+          borders: { ...borders, top: topEdge },
+          margins: { top: level === 1 ? 160 : 110, bottom: 110, left: 100, right: 100 },
+          shading: {
+            type: ShadingType.CLEAR,
+            fill: level === 1 ? "E6ECF5" : "F4F6FA",
+            color: "auto",
+          },
+          children: pic ? [heading, pic] : [heading],
+        }),
+      ],
+    });
+  };
+
+  const itemRow = (it: InvItem) => {
+    const itemCell = [
+      new Paragraph({ children: [run(it.name ?? "", { bold: true })] }),
+      ...(it.category
+        ? [new Paragraph({ children: [run(it.category, { color: GREY, size: 18 })] })]
+        : []),
+    ];
+    const notes: any[] = [];
+    if (it.action) {
+      it.action.split(/\r?\n/).forEach((ln) => notes.push(new Paragraph({ children: [run(ln)] })));
+    }
+    if (it.warranty_date) {
+      notes.push(
+        new Paragraph({
+          children: [
+            run("Warranty / expiry: ", { color: GREY, size: 18 }),
+            run(fmtDate(it.warranty_date), { bold: true, size: 18 }),
+          ],
+        }),
+      );
+    }
+    if (notes.length === 0) notes.push(new Paragraph({ children: [] }));
+    const photo = it.photo_url ? picture(it.photo_url, PHOTO_BOX_PX) : null;
+    return new TableRow({
+      cantSplit: true,
+      children: [
+        ...(showPhotoCol ? [cell(colW[0], [photo ?? new Paragraph({ children: [] })])] : []),
+        cell(colW[showPhotoCol ? 1 : 0], itemCell),
+        cell(colW[showPhotoCol ? 2 : 1], notes),
+      ],
+    });
+  };
+
+  const emptyRow = () =>
+    new TableRow({
+      cantSplit: true,
+      children: [
+        new TableCell({
+          columnSpan: nCols,
+          width: { size: TEXT_W, type: WidthType.DXA },
+          borders,
+          margins,
+          children: [new Paragraph({ children: [run("(empty)", { italics: true, color: GREY })] })],
+        }),
+      ],
+    });
+
+  // A gap of an exact height: Word, Pages and Google Docs all keep it, whereas "space before/after"
+  // on ordinary paragraphs is dropped by some viewers.
   const gap = (twips: number) =>
     new Paragraph({
       spacing: { before: 0, after: 0, line: twips, lineRule: "exact" },
       children: [run("", { size: 2 })],
     });
-  const spacer = (after = 120) => gap(after);
   const children: any[] = [];
-
-  // ── Page planner ────────────────────────────────────────────────────────────
-  // Apple Pages ignores "keep with next", which left a heading at the foot of one page and its photo on
-  // the next. So the document measures roughly how tall each block is and starts a block on a new page
-  // when its heading, photo and first table row would not all fit. The sizes are estimates (about 14%
-  // spare is kept), so a viewer with different fonts could still differ by a line or two.
-  const PAGE_LIMIT = Math.round((PAGE_H - MARGIN * 2) * 0.86);
-  const px = (n: number) => n * 15; // twips per pixel
-  const HEAD_ROW = 420;
-  let y = 0;
-  const imageHeightPx = (path: string | null | undefined, box: number): number => {
-    if (!path) return 0;
-    const img = data.images.get(path);
-    if (!img) return 20; // "Photo unavailable" line
-    const { width, height } = img.info;
-    return Math.max(1, Math.round(height * Math.min(1, box / Math.max(width, height))));
-  };
-  const lineCount = (text: string, perLine: number) =>
-    text.split(/\r?\n/).reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0);
-  const rowHeight = (it: InvItem): number => {
-    const photo = it.photo_url ? px(imageHeightPx(it.photo_url, PHOTO_BOX_PX)) + 130 : 0;
-    const name = lineCount(it.name ?? "", 40) * 252 + (it.category ? 240 : 0);
-    const notes = (it.action ? lineCount(it.action, 27) * 252 : 0) + (it.warranty_date ? 240 : 0);
-    return Math.max(photo, name, notes, 252) + 160;
-  };
-  const headerHeight = (level: 1 | 2, photoPath: string | null | undefined, box: number) =>
-    (level === 1 ? 480 + 700 + 160 : 200 + 520 + 80) +
-    (photoPath ? px(imageHeightPx(photoPath, box)) + 200 : 0);
-  /** Height the start of a place needs so its heading, photo and first row stay together. */
-  const startNeed = (level: 1 | 2, f: InvFolder, list: InvItem[], box: number) =>
-    headerHeight(level, f.photo_url, box) +
-    (list.length ? HEAD_ROW + rowHeight(list[0]) + 400 : 320);
-  /** Returns true when the block has to begin on a new page; moves the planner along either way. */
-  const planStart = (need: number, headerH: number): boolean => {
-    let breakBefore = false;
-    if (y > 0 && y + need > PAGE_LIMIT) {
-      breakBefore = true;
-      y = 0;
-    }
-    y += headerH;
-    return breakBefore;
-  };
-  const planTable = (list: InvItem[]) => {
-    if (list.length === 0) {
-      y += 320;
-      return;
-    }
-    y += HEAD_ROW;
-    list.forEach((it) => {
-      const h = rowHeight(it);
-      if (y + h > PAGE_LIMIT)
-        y = HEAD_ROW + h; // continues on the next page under a repeated heading row
-      else y += h;
-    });
-    y += 220;
-  };
 
   // Title block
   const totalItems = data.items.length;
@@ -538,10 +534,6 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
       ],
     }),
     gap(420),
-  );
-
-  // Contents (clickable)
-  children.push(
     new Paragraph({
       spacing: { before: 0, after: 0 },
       children: [
@@ -553,9 +545,9 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
     }),
     gap(160),
   );
-  y += 1100 + 60 + 300 + 420 + 380 + 160;
+
+  // Contents (clickable)
   top.forEach((f, i) => {
-    y += (i === 0 ? 0 : 140) + 50 + 280;
     children.push(
       new Paragraph({
         spacing: { before: i === 0 ? 0 : 140, after: 50 },
@@ -566,7 +558,6 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
       }),
     );
     (childrenByParent.get(f.id) ?? []).forEach((sf) => {
-      y += 40 + 260;
       children.push(
         new Paragraph({
           // Leading spaces rather than a paragraph indent: every viewer (Word, Pages, Google Docs) keeps them.
@@ -580,86 +571,35 @@ export function buildInventoryDocx(lib: any, data: InventoryDocData): any {
       );
     });
   });
-  children.push(gap(420));
-  y += 420;
-  y = y % PAGE_LIMIT;
+  // The inventory itself starts on page 2. The break sits in a paragraph squeezed to almost no height.
+  children.push(
+    new Paragraph({
+      spacing: { before: 0, after: 0, line: 20, lineRule: "exact" },
+      children: [new PageBreak()],
+    }),
+  );
 
-  const backLink = () => [run("\t"), link("contents_top", "Contents ↑", { size: 16 })];
-
+  const rows: any[] = [columnHeadRow()];
   top.forEach((f) => {
     const direct = itemsByFolder.get(f.id) ?? [];
     const subs = childrenByParent.get(f.id) ?? [];
-    // A location heading must not be left alone at the foot of a page: when it has no items of its own,
-    // its first subfolder has to fit with it.
-    const firstSub = subs[0];
-    const extra =
-      direct.length === 0 && firstSub
-        ? startNeed(2, firstSub, itemsByFolder.get(firstSub.id) ?? [], 120)
-        : 0;
-    const breakBefore = planStart(
-      startNeed(1, f, direct, 150) + extra,
-      headerHeight(1, f.photo_url, 150),
-    );
-    children.push(
-      new Paragraph({
-        heading: HeadingLevel.HEADING_1,
-        keepNext: true,
-        pageBreakBefore: breakBefore,
-        tabStops: [{ type: TabStopType.RIGHT, position: TEXT_W }],
-        spacing: { before: 480, after: 160 },
-        children: [
-          new Bookmark({
-            id: anchorFor(f.id),
-            children: [run(f.name, { bold: true, size: 30, color: NAVY })],
-          }),
-          ...backLink(),
-        ],
-      }),
-    );
-    const fp = picture(f.photo_url, 150, AlignmentType.LEFT);
-    if (fp) children.push(fp);
-    if (direct.length === 0 && subs.length === 0) {
-      children.push(new Paragraph({ children: [run("(empty)", { italics: true, color: GREY })] }));
-      planTable([]);
-    }
-    if (direct.length > 0) {
-      children.push(itemTable(direct), gap(220));
-      planTable(direct);
-    }
+    rows.push(placeRow(1, f, countTop(f), f.photo_url));
+    if (direct.length === 0 && subs.length === 0) rows.push(emptyRow());
+    direct.forEach((it) => rows.push(itemRow(it)));
     subs.forEach((sf) => {
       const sub = itemsByFolder.get(sf.id) ?? [];
-      const brk = planStart(startNeed(2, sf, sub, 120), headerHeight(2, sf.photo_url, 120));
-      children.push(
-        new Paragraph({
-          heading: HeadingLevel.HEADING_2,
-          keepNext: true,
-          pageBreakBefore: brk,
-          spacing: { before: 200, after: 80 },
-          children: [
-            new Bookmark({
-              id: anchorFor(sf.id),
-              children: [run(sf.name, { bold: true, size: 24, color: NAVY })],
-            }),
-            run(`   ${sub.length} ${sub.length === 1 ? "item" : "items"}`, {
-              color: GREY,
-              size: 18,
-            }),
-          ],
-        }),
-      );
-      const sp = picture(sf.photo_url, 120, AlignmentType.LEFT);
-      if (sp) children.push(sp);
-      if (sub.length === 0) {
-        children.push(
-          new Paragraph({ children: [run("(empty)", { italics: true, color: GREY })] }),
-        );
-        planTable([]);
-      } else {
-        children.push(itemTable(sub), gap(220));
-        planTable(sub);
-      }
+      rows.push(placeRow(2, sf, sub.length, sf.photo_url));
+      if (sub.length === 0) rows.push(emptyRow());
+      sub.forEach((it) => rows.push(itemRow(it)));
     });
   });
+  children.push(
+    new Table({
+      width: { size: TEXT_W, type: WidthType.DXA },
+      columnWidths: colW,
+      rows,
+    }),
+  );
 
   return new Document({
     creator: "FamilyHub SG",

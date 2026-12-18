@@ -283,6 +283,15 @@ describe("Word document", () => {
     expect(xml).toContain("(empty)"); // the empty location
     expect(xml).not.toContain("<w:pBdr>"); // no rule lines under headings (they looked uneven)
   });
+  it("is one flowing table with no page-break hints (Apple Pages mishandles them)", async () => {
+    const { xml } = await xmlOf({ exportedOn: "x", folders, items, images });
+    expect((xml.match(/<w:tbl>/g) ?? []).length).toBe(1);
+    expect(xml).not.toContain("<w:keepNext");
+    expect(xml).not.toContain("<w:pageBreakBefore");
+    expect((xml.match(/<w:gridSpan w:val="3"\/>/g) ?? []).length).toBe(5 + 1); // 5 place bands + the "(empty)" row
+    // each place's heading and photo share one row
+    expect(xml).toContain("Metal cabinet");
+  });
   it("drops the Photo column when no item has a photo", async () => {
     const noPhotos = items.map((i) => ({ ...i, photo_url: null }));
     const { xml } = await xmlOf({ exportedOn: "x", folders, items: noPhotos, images: new Map() });
