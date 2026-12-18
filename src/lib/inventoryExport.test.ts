@@ -131,7 +131,7 @@ describe("inventory sheet layout", () => {
     await wb.xlsx.load(await buildWorkbookBuffer(ExcelJS, JSZip, [spec], "inventory"));
     const ws = wb.getWorksheet("Inventory")!;
     expect(ws.getCell("A2").alignment?.vertical).toBe("middle");
-    expect(ws.getCell("C3").alignment?.indent).toBe(1);
+    expect(ws.getCell("C3").alignment?.indent ?? 0).toBe(0); // text is not indented, so wrapped lines line up
   });
 });
 

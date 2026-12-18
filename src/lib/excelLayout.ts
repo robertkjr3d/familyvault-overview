@@ -39,7 +39,7 @@ const MAX_CELL_CHARS = 32000; // Excel's hard limit is 32,767 characters per cel
 const MAX_URL_CHARS = 2000; // Excel's hard limit for a hyperlink is 2,079 characters
 const MIN_COL = 8;
 const TEXT_CAP = 60;
-const PAD = 2.4; // column units of room in a cell: a one-step indent (about 1.2) plus a little air on the right
+const PAD = 1.6; // column units of room inside a cell. Text is NOT indented: a wrapped second line would not follow the indent
 const SAFETY = 1.04; // measuring margin: another app may draw text a touch wider than we measured
 const NOTES_MIN = 30;
 const NOTES_CAP = 70;
@@ -568,7 +568,8 @@ function addDataSheet(wb: any, spec: SheetSpec) {
         // Normal rows (one or two lines) are centred up/down; a tall row of long text reads best from the top.
         vertical: layout.rowLines[ri] > 2 && photoColIdx < 0 ? "top" : "middle",
         horizontal: L.kind === "text" ? "left" : L.kind === "number" ? "right" : "center",
-        indent: L.kind === "text" || L.kind === "number" ? 1 : 0,
+        // Only numbers (always one line, right-aligned) get an indent; indented text would leave its wrapped lines out of line.
+        indent: L.kind === "number" ? 1 : 0,
       };
     });
   });
