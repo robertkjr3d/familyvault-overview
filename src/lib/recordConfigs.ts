@@ -751,7 +751,8 @@ export const recordConfigs: Record<string, RecordConfig> = {
         key: "issuer",
         label: "Bank / issuer",
         type: "select",
-        options: BANKS,
+        // "None" = a card not tied to any bank (blank would just mean "not filled in yet").
+        options: ["None", ...BANKS],
         section: "💳 Card Details",
       },
       {
@@ -811,6 +812,13 @@ export const recordConfigs: Record<string, RecordConfig> = {
         label: "Annual fee",
         type: "number",
         money: true,
+        placeholder: "Leave blank if no annual fee",
+        section: "🎁 Rewards",
+      },
+      {
+        key: "renewal_date",
+        label: "Membership renewal date",
+        type: "date",
         placeholder: "Leave blank if no annual fee",
         section: "🎁 Rewards",
       },

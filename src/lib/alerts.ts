@@ -477,6 +477,28 @@ export function buildUpcomingItems(
     }
   }
 
+  // Annual fee / membership renewal: the stored date is one renewal date and it repeats every year, so the
+  // alert uses the NEXT yearly occurrence (nothing to keep editing after each renewal). Cancelled cards
+  // do not renew.
+  for (const c of data.creditCards ?? []) {
+    if (c.card_status === "Cancelled") continue;
+    const nextRenewal = computeNextOccurrence(c.renewal_date, "annual", null, today);
+    if (nextRenewal && within(nextRenewal)) {
+      items.push({
+        date: nextRenewal,
+        label: `${c.name} — membership renewal`,
+        amount: c.annual_fee ?? null,
+        member_id: c.member_id,
+        href: "/cards",
+        recordId: c.id,
+        sourceType: "card_renewal",
+        daysLeft: daysUntil(nextRenewal),
+        icon: CreditCard,
+        kind: "Card",
+      });
+    }
+  }
+
   // Map entity_type values to the already-loaded data arrays so we can look up
   // the entity's display name and member without an extra DB query.
   const entityLookup: Record<string, any[]> = {

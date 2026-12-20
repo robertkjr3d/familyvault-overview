@@ -140,7 +140,22 @@ function CardRow({
     }, 60);
   }
 
-  const subtitleParts = [card.issuer, card.network, card.last4 ? `••${card.last4}` : null].filter(Boolean);
+  // "None" (a card with no bank) is a real choice in the form, but not worth showing as a label.
+  const subtitleParts = [
+    card.issuer && card.issuer !== "None" ? card.issuer : null,
+    card.network,
+    card.last4 ? `••${card.last4}` : null,
+  ].filter(Boolean);
+
+  // The Action text already shows on the collapsed card (RecordCard's `action`), like every other tab,
+  // so it is not repeated down here. No rows to show = no empty "Details" heading.
+  const hasDetails =
+    card.card_status === "Cancelled" ||
+    !!card.reward_type ||
+    card.min_spend != null ||
+    card.annual_fee != null ||
+    !!card.renewal_date ||
+    !!card.points_expiry_date;
 
   return (
     <HashHighlight id={`record-${card.id}`}>
@@ -176,14 +191,16 @@ function CardRow({
           ) : null
         }
       >
-        <Section title="Details">
-          {card.card_status === "Cancelled" && <FieldRow label="Status" value="Cancelled" />}
-          {card.reward_type && <FieldRow label="Reward type" value={card.reward_type} />}
-          {card.min_spend != null && <FieldRow label="Min. spend to qualify" value={fmtMoney(card.min_spend)} />}
-          {card.annual_fee != null && <FieldRow label="Annual fee" value={fmtMoney(card.annual_fee)} />}
-          {card.points_expiry_date && <FieldRow label={<AlertLabel text="Points/rewards expiry" />} value={fmtDate(card.points_expiry_date)} />}
-          {card.action && <FieldRow label="Action" value={card.action} />}
-        </Section>
+        {hasDetails && (
+          <Section title="Details">
+            {card.card_status === "Cancelled" && <FieldRow label="Status" value="Cancelled" />}
+            {card.reward_type && <FieldRow label="Reward type" value={card.reward_type} />}
+            {card.min_spend != null && <FieldRow label="Min. spend to qualify" value={fmtMoney(card.min_spend)} />}
+            {card.annual_fee != null && <FieldRow label="Annual fee" value={fmtMoney(card.annual_fee)} />}
+            {card.renewal_date && <FieldRow label={<AlertLabel text="Membership renewal" />} value={fmtDate(card.renewal_date)} />}
+            {card.points_expiry_date && <FieldRow label={<AlertLabel text="Points/rewards expiry" />} value={fmtDate(card.points_expiry_date)} />}
+          </Section>
+        )}
 
         <CollapsibleSection
           id={`notes-${card.id}`}

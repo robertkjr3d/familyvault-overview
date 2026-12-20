@@ -28,7 +28,7 @@ import { flashNewRecord } from "@/components/HashHighlight";
 // than leave a stale entry that looks like it's doing something.
 const ALERT_FIELDS = new Set([
   "end_date", "fixed_rate_end", "reprice_date", "maturity_date",
-  "loan_end_date", "premium_end_date", "points_expiry_date",
+  "loan_end_date", "premium_end_date", "points_expiry_date", "renewal_date",
 ]);
 
 export function RecordFormSheet({

@@ -584,3 +584,57 @@ describe("mortgage alerts come only from the Loans tab (Oct 2026)", () => {
     expect(items.filter((i) => i.sourceType === "property_fixed_rate")).toHaveLength(0);
   });
 });
+
+describe("credit card membership renewal alert", () => {
+  const today = new Date(2026, 5, 18); // 18 Jun 2026
+  const base = {
+    properties: [],
+    loans: [],
+    insurance: [],
+    investments: [],
+    savings: [],
+    inventoryItems: [],
+    reminders: [],
+  };
+  const card = (over: Record<string, unknown>) => ({
+    id: "c1",
+    name: "Flex",
+    member_id: "m1",
+    annual_fee: 194.4,
+    card_status: null,
+    points_expiry_date: null,
+    renewal_date: null,
+    ...over,
+  });
+  const renewals = (cards: any[], horizon = 90) =>
+    buildUpcomingItems({ ...base, creditCards: cards } as any, today, horizon).filter(
+      (i) => i.sourceType === "card_renewal",
+    );
+
+  it("alerts on the NEXT yearly renewal, however old the stored date is (nothing to re-edit after each renewal)", () => {
+    const r = renewals([card({ renewal_date: "2023-07-01" })]);
+    expect(r).toHaveLength(1);
+    expect(r[0].date).toBe("2026-07-01");
+    expect(r[0].amount).toBe(194.4);
+    expect(r[0].href).toBe("/cards");
+    expect(r[0].recordId).toBe("c1");
+  });
+  it("does nothing without a renewal date", () => {
+    expect(renewals([card({})])).toEqual([]);
+  });
+  it("does nothing when the next renewal is beyond the alert window", () => {
+    expect(renewals([card({ renewal_date: "2023-12-01" })])).toEqual([]);
+  });
+  it("skips cancelled cards (they do not renew)", () => {
+    expect(renewals([card({ renewal_date: "2023-07-01", card_status: "Cancelled" })])).toEqual([]);
+  });
+  it("leaves the points-expiry alert as it was", () => {
+    const items = buildUpcomingItems(
+      { ...base, creditCards: [card({ points_expiry_date: "2026-07-01" })] } as any,
+      today,
+      90,
+    );
+    expect(items.some((i) => i.sourceType === "card_points_expiry")).toBe(true);
+    expect(items.some((i) => i.sourceType === "card_renewal")).toBe(false);
+  });
+});

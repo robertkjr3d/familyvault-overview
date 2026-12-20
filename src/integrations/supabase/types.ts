@@ -413,6 +413,7 @@ export type Database = {
           points_expiry_date: string | null
           min_spend: number | null
           annual_fee: number | null
+          renewal_date: string | null
           action: string | null
           external_url: string | null
           notes: string | null
@@ -435,6 +436,7 @@ export type Database = {
           points_expiry_date?: string | null
           min_spend?: number | null
           annual_fee?: number | null
+          renewal_date?: string | null
           action?: string | null
           external_url?: string | null
           notes?: string | null
@@ -457,6 +459,7 @@ export type Database = {
           points_expiry_date?: string | null
           min_spend?: number | null
           annual_fee?: number | null
+          renewal_date?: string | null
           action?: string | null
           external_url?: string | null
           notes?: string | null

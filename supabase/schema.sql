@@ -139,6 +139,7 @@ CREATE TABLE public.credit_cards (
   points_expiry_date date,
   min_spend numeric,
   annual_fee numeric,
+  renewal_date date,
   action text,
   external_url text,
   notes text,
@@ -1689,6 +1690,13 @@ BEGIN
     INTO v_exists
     USING NEW.entity_id, NEW.household_id;
 
+  ELSIF NEW.entity_type = 'credit_card' THEN
+    SELECT EXISTS (
+      SELECT 1 FROM public.credit_cards cc
+      WHERE cc.id = NEW.entity_id
+        AND cc.household_id = NEW.household_id
+    ) INTO v_exists;
+
   ELSE
     RAISE EXCEPTION 'Unsupported reminders.entity_type: %', NEW.entity_type;
   END IF;
@@ -2560,6 +2568,8 @@ CREATE TRIGGER trg_investments_updated_at BEFORE UPDATE ON public.investments FO
 CREATE TRIGGER trg_sync_lrs_household_id BEFORE INSERT OR UPDATE ON public.loan_rate_schedule FOR EACH ROW EXECUTE FUNCTION sync_lrs_household_id();
 
 CREATE TRIGGER audit_loans AFTER INSERT OR DELETE OR UPDATE ON public.loans FOR EACH ROW EXECUTE FUNCTION log_financial_audit();
+
+CREATE TRIGGER trg_cascade_reminders_credit_card AFTER DELETE ON public.credit_cards FOR EACH ROW EXECUTE FUNCTION cascade_reminders_for_entity('credit_card');
 
 CREATE TRIGGER trg_cascade_reminders_loan AFTER DELETE ON public.loans FOR EACH ROW EXECUTE FUNCTION cascade_reminders_for_entity('loan');
 
