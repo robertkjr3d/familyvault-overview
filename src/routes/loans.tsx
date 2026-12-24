@@ -273,7 +273,6 @@ function LoanRow({
               )
             }
           />
-          {l.action && <FieldRow label="Action" value={l.action} />}
           <FieldRow
             label="Est. monthly repayment"
             value={

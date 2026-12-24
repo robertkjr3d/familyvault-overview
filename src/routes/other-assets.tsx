@@ -193,7 +193,6 @@ function AssetRow({
             label="Value as of"
             value={asset.last_updated ? fmtDate(asset.last_updated) : "—"}
           />
-          {asset.action && <FieldRow label="Action" value={asset.action} />}
         </Section>
 
         <CollapsibleSection
