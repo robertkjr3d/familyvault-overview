@@ -10,10 +10,11 @@ export type EntityCounts = {
 
 // audit_log (see migration 20260910130000_financial_audit_log.sql) uses the real table
 // name, not the shorter entityType alias every other count here uses — e.g. "savings" here
-// vs "savings_accounts" there. Only the 6 tables the audit trigger is actually attached to
-// have an entry; entityType values with no audit trail (e.g. "credit_card") simply get 0,
+// vs "savings_accounts" there. Only the 7 tables the audit trigger is actually attached to
+// have an entry; entityType values with no audit trail (e.g. "health") simply get 0,
 // which is correct, not a bug — that table isn't audited.
 const ENTITY_TYPE_TO_AUDITED_TABLE: Record<string, string> = {
+  credit_card: "credit_cards",
   insurance: "insurance_policies",
   investment: "investments",
   loan: "loans",

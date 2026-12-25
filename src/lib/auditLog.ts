@@ -3,8 +3,8 @@ import { z } from "zod";
 import { requireRealUser } from "@/lib/requireRealUser";
 import type { Json } from "@/integrations/supabase/types";
 
-// Must match the 6 tables the audit_log trigger is actually attached to
-// (see migration 20260910130000_financial_audit_log.sql) — kept as a real
+// Must match the 7 tables the audit_log trigger is actually attached to
+// (the "audit_…" triggers in supabase/schema.sql) — kept as a real
 // enum, not a bare string, so a typo'd table name fails validation instead
 // of silently returning an empty/wrong result.
 const AUDITED_TABLES = [
@@ -14,6 +14,7 @@ const AUDITED_TABLES = [
   "loans",
   "properties",
   "other_assets",
+  "credit_cards",
 ] as const;
 export type AuditedTable = (typeof AUDITED_TABLES)[number];
 

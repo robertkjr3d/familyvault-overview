@@ -3,6 +3,8 @@ SET check_function_bodies = false;
 SET search_path = public, extensions;
 
 -- Schema snapshot generated 2026-11-24T05:12:31Z | database postgres | PostgreSQL 17.6
+-- Added by hand since (same as the live database once the SQL files are run): credit_cards.renewal_date and its
+-- reminder clean-up (20 Dec 2026), the audit_credit_cards trigger (24 Dec 2026).
 
 CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
 
@@ -2568,6 +2570,8 @@ CREATE TRIGGER trg_investments_updated_at BEFORE UPDATE ON public.investments FO
 CREATE TRIGGER trg_sync_lrs_household_id BEFORE INSERT OR UPDATE ON public.loan_rate_schedule FOR EACH ROW EXECUTE FUNCTION sync_lrs_household_id();
 
 CREATE TRIGGER audit_loans AFTER INSERT OR DELETE OR UPDATE ON public.loans FOR EACH ROW EXECUTE FUNCTION log_financial_audit();
+
+CREATE TRIGGER audit_credit_cards AFTER INSERT OR DELETE OR UPDATE ON public.credit_cards FOR EACH ROW EXECUTE FUNCTION log_financial_audit();
 
 CREATE TRIGGER trg_cascade_reminders_credit_card AFTER DELETE ON public.credit_cards FOR EACH ROW EXECUTE FUNCTION cascade_reminders_for_entity('credit_card');
 

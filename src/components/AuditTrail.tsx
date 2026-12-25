@@ -4,6 +4,8 @@ import { getAuditTrailForRecord, type AuditedTable } from "@/lib/auditLog";
 import { useIsGuest } from "@/hooks/useIsGuest";
 import { recordConfigs } from "@/lib/recordConfigs";
 import { fmtMoney } from "@/lib/format";
+import { useMembers, type Member } from "@/hooks/useMembers";
+import { htmlToPlainText } from "@/lib/notesHtml";
 
 const ACTION_LABEL: Record<string, string> = {
   INSERT: "Created",
@@ -24,12 +26,26 @@ function formatValue(
   fieldKey: string,
   value: unknown,
   currency: string | null,
+  members: Member[] | undefined,
 ): string {
   if (value === null || value === undefined || value === "") return "(empty)";
   const field = recordConfigs[tableName]?.fields.find((f) => f.key === fieldKey);
   if (field?.money && typeof value === "number") return fmtMoney(value, currency);
   if (typeof value === "boolean") return value ? "Yes" : "No";
-  const str = String(value);
+  // The log stores a member's internal id; show the person's name instead.
+  if (field?.type === "member") {
+    if (!members) return "…";
+    return members.find((m) => m.id === value)?.name ?? "A removed member";
+  }
+  let str = String(value);
+  // Notes are stored as formatted text (HTML); show the words only, not the tags.
+  if (fieldKey === "notes") {
+    str = htmlToPlainText(str.replace(/<(br|\/p|\/li|\/div|\/h\d)[^>]*>/gi, " $&")).replace(
+      /\s+/g,
+      " ",
+    );
+    if (!str) return "(empty)";
+  }
   return str.length > 60 ? str.slice(0, 60) + "…" : str;
 }
 
@@ -52,6 +68,7 @@ export function AuditTrail({ tableName, recordId }: { tableName: AuditedTable; r
   });
 
   const entries = data?.entries ?? [];
+  const { data: members } = useMembers();
 
   if (isGuest) return null;
 
@@ -85,8 +102,8 @@ export function AuditTrail({ tableName, recordId }: { tableName: AuditedTable; r
                 {e.changedFields.map((f) => (
                   <li key={f}>
                     {fieldLabel(tableName, f)}:{" "}
-                    {formatValue(tableName, f, e.oldData?.[f], currency)} →{" "}
-                    {formatValue(tableName, f, e.newData?.[f], currency)}
+                    {formatValue(tableName, f, e.oldData?.[f], currency, members)} →{" "}
+                    {formatValue(tableName, f, e.newData?.[f], currency, members)}
                   </li>
                 ))}
               </ul>
