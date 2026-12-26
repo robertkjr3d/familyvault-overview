@@ -20,6 +20,8 @@ import { useStatusMutation, useDeleteMutation } from "@/lib/mutations";
 import { useRecordSorter } from "@/hooks/useRecordSorter";
 import { fmtMoney, fmtPct, fmtDate, groupByCurrency, totalWithFx } from "@/lib/format";
 import { ForeignCurrencyTotals } from "@/components/ForeignCurrencyTotals";
+import { MissingValueNote } from "@/components/MissingValueNote";
+import { hasCurrentValue } from "@/lib/missingValue";
 import { FxInfoNote } from "@/components/FxInfoNote";
 import { freqWord } from "@/lib/options";
 import { effectiveInvested } from "@/lib/premiumsPaid";
@@ -172,12 +174,16 @@ function InvestmentsPage() {
   const anyEstimated = items.some((i) => effectiveInvested(i, today).mode === "estimated");
   const costTotals = groupByCurrency(items, investedOf);
   const valueTotals = groupByCurrency(items, (i: any) => i.current_value);
+  // Gain / Loss only compares investments that have a current value.
+  const valued = items.filter(hasCurrentValue);
+  const unvaluedNames = items.filter((i: any) => !hasCurrentValue(i)).map((i: any) => i.name);
   const gainTotals = groupByCurrency(
-    items,
+    valued,
     (i: any) => (Number(i.current_value) || 0) - (Number(investedOf(i)) || 0),
   );
   const totalCost = totalWithFx(costTotals, fxRates);
   const totalValue = totalWithFx(valueTotals, fxRates);
+  const totalGain = totalWithFx(gainTotals, fxRates);
 
   return (
     <div className="space-y-4 pb-24">
@@ -243,13 +249,21 @@ function InvestmentsPage() {
                   </span>
                 )}
               </span>
-              <span
-                className={`font-bold ${totalValue - totalCost >= 0 ? "text-settled" : "text-urgent"}`}
-              >
-                {fmtMoney(totalValue - totalCost)}
-              </span>
+              {valued.length === 0 ? (
+                <span className="font-bold">—</span>
+              ) : (
+                <span className={`font-bold ${totalGain >= 0 ? "text-settled" : "text-urgent"}`}>
+                  {fmtMoney(totalGain)}
+                </span>
+              )}
             </div>
             <ForeignCurrencyTotals foreign={gainTotals.foreign} fx={fxRates} />
+            <MissingValueNote
+              names={unvaluedNames}
+              one="investment"
+              many="investments"
+              effect="so Gain / Loss leaves them out."
+            />
           </div>
         </>
       )}
@@ -281,13 +295,14 @@ function InvestmentRow({
   const dup = useDuplicateRecord("investments", inv);
   const invested = effectiveInvested(inv);
   const gain = (inv.current_value || 0) - (invested.amount || 0);
+  const hasValue = hasCurrentValue(inv);
   // Uses a dedicated last_updated field (stamped only when the value itself is
   // changed via Update, or edited on the form) rather than the system updated_at
   // timestamp — updated_at resets on ANY edit (e.g. tweaking the strategy notes),
   // which would silently clear the staleness warning without the value actually
   // having been refreshed. Same reasoning savings_accounts already uses.
   const stale = staleDays(inv.last_updated);
-  const isStale = stale != null && stale >= 90;
+  const isStale = hasValue && stale != null && stale >= 90;
   const isILPOrEndowment =
     inv.group_name === "ILP (Investment-Linked Policy)" || inv.group_name === "Endowment";
   const staleTitle = "Updated " + stale + "d ago";
@@ -363,13 +378,19 @@ function InvestmentRow({
         rightMeta={
           <div className="text-right text-xs">
             <div className="text-muted-foreground">Value (est.){staleIndicator}</div>
-            <div className="font-bold">{fmtMoney(inv.current_value, inv.currency)}</div>
-            <div className={gain >= 0 ? "text-settled" : "text-urgent"}>
-              {fmtMoney(gain, inv.currency)}
-              {invested.mode === "estimated" && (
-                <span className="ml-1 text-[10px] font-normal text-muted-foreground">est.</span>
-              )}
+            <div className="font-bold">
+              {hasValue ? fmtMoney(inv.current_value, inv.currency) : "—"}
             </div>
+            {hasValue ? (
+              <div className={gain >= 0 ? "text-settled" : "text-urgent"}>
+                {fmtMoney(gain, inv.currency)}
+                {invested.mode === "estimated" && (
+                  <span className="ml-1 text-[10px] font-normal text-muted-foreground">est.</span>
+                )}
+              </div>
+            ) : (
+              <div className="font-medium text-review">Add value</div>
+            )}
             <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-muted-foreground">
               {isStale && (
                 <span
@@ -391,7 +412,11 @@ function InvestmentRow({
       >
         <div className="flex items-center justify-between gap-2 rounded-md border border-dashed border-border/60 px-3 py-2">
           <div className="text-xs">
-            {isStale ? (
+            {!hasValue ? (
+              <span className="font-medium text-review">
+                Add the current value to see gain or loss
+              </span>
+            ) : isStale ? (
               <span className="font-medium" style={{ color: "hsl(38 95% 35%)" }}>
                 ● Current value is {stale} days old — update it
               </span>
@@ -449,9 +474,13 @@ function InvestmentRow({
             value={
               // Green normally; red only when it is worth less than was put in,
               // so the colour never tells a loss-maker it is doing fine.
-              <span className={gain < 0 ? "text-urgent" : "text-settled"}>
-                {fmtMoney(inv.current_value, inv.currency)}
-              </span>
+              hasValue ? (
+                <span className={gain < 0 ? "text-urgent" : "text-settled"}>
+                  {fmtMoney(inv.current_value, inv.currency)}
+                </span>
+              ) : (
+                "—"
+              )
             }
           />
           <FieldRow label="Value as of" value={fmtDate(inv.last_updated)} />

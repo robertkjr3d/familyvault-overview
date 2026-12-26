@@ -23,6 +23,8 @@ import {
 } from "@/lib/format";
 import { useFxRates } from "@/hooks/useFxRates";
 import { ForeignCurrencyTotals } from "@/components/ForeignCurrencyTotals";
+import { MissingValueNote } from "@/components/MissingValueNote";
+import { hasCurrentValue } from "@/lib/missingValue";
 import { FxInfoNote } from "@/components/FxInfoNote";
 import { HashHighlight } from "@/components/HashHighlight";
 import { useEditRecord, useDuplicateRecord } from "@/components/EditRecordButton";
@@ -65,7 +67,7 @@ function capitalGainPa(p: any): number | null {
   const purchase = Number(p.purchase_price) || 0;
   const current = Number(p.current_value) || 0;
   const years = yearsBetween(p.purchase_date);
-  if (!purchase || !years || years < 0.1) return null;
+  if (!hasCurrentValue(p) || !purchase || !years || years < 0.1) return null;
   return ((current - purchase) / purchase / years) * 100;
 }
 
@@ -195,6 +197,12 @@ function PropertyPage() {
           <p className="mt-1 text-[11px] text-muted-foreground">
             Net of mortgage uses the loans linked to each property.
           </p>
+          <MissingValueNote
+            names={properties.filter((p: any) => !hasCurrentValue(p)).map((p: any) => p.name)}
+            one="property"
+            many="properties"
+            effect="counted here as $0; linked mortgages are still subtracted."
+          />
         </div>
       )}
       <AddRecordFab configKey="properties" />
@@ -293,7 +301,10 @@ function PropertyRow({
         rightMeta={
           <div className="text-right text-xs">
             <div className="text-muted-foreground">Value (est.)</div>
-            <div className="font-bold">{fmtMoney(p.current_value, p.currency)}</div>
+            <div className="font-bold">
+              {hasCurrentValue(p) ? fmtMoney(p.current_value, p.currency) : "—"}
+            </div>
+            {!hasCurrentValue(p) && <div className="font-medium text-review">Add value</div>}
             {p.monthly_rent && (
               <>
                 <div className="mt-1 text-muted-foreground">Rental</div>
@@ -312,10 +323,17 @@ function PropertyRow({
         <Section title="Financials">
           <FieldRow label="Purchase price" value={fmtMoney(p.purchase_price, p.currency)} />
           <FieldRow label="Purchase date" value={fmtDate(p.purchase_date)} />
-          <FieldRow label="Current value" value={fmtMoney(p.current_value, p.currency)} />
+          <FieldRow
+            label="Current value"
+            value={hasCurrentValue(p) ? fmtMoney(p.current_value, p.currency) : "—"}
+          />
           <FieldRow
             label="Capital gain"
-            value={fmtMoney((p.current_value || 0) - (p.purchase_price || 0), p.currency)}
+            value={
+              hasCurrentValue(p)
+                ? fmtMoney(p.current_value - (p.purchase_price || 0), p.currency)
+                : "—"
+            }
           />
           <FieldRow
             label="Capital gain p.a."
