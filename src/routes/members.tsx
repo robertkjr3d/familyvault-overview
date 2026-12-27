@@ -140,7 +140,8 @@ function MembersPage() {
       toast.error("Member name is required.");
       return;
     }
-    const birthYearRaw = draft.birth_year ?? member.birth_year;
+    // null means the box was cleared, so only an untouched box keeps the saved year.
+    const birthYearRaw = draft.birth_year !== undefined ? draft.birth_year : member.birth_year;
     const parsedBirthYear = birthYearRaw ? Number(birthYearRaw) : null;
     // Income is only written when the person actually edited that box, so
     // saving a name or colour change never touches it.

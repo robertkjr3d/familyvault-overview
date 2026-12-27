@@ -61,7 +61,8 @@ function UpdateValueInline({ id, current }: { id: string; current: number | null
 
   async function save() {
     const num = Number(val.replace(/,/g, ""));
-    if (isNaN(num)) {
+    // Number("") is 0, so an emptied box would silently overwrite the value.
+    if (!val.trim() || isNaN(num)) {
       toast.error("Enter a valid number");
       return;
     }
@@ -237,7 +238,9 @@ function InvestmentsPage() {
               <span>
                 Current value{valueTotals.foreign.length > 0 && <FxInfoNote fx={fxRates} />}
               </span>
-              <span className="font-bold">{fmtMoney(totalValue)}</span>
+              <span className="font-bold">
+                {valued.length === 0 ? "—" : fmtMoney(totalValue)}
+              </span>
             </div>
             <ForeignCurrencyTotals foreign={valueTotals.foreign} fx={fxRates} />
             <div className="mt-2 flex justify-between">
