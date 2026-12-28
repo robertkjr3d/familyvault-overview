@@ -44,7 +44,9 @@ export function OnboardingWizard({
   onDismissForever,
   onScrollToLifetimeChart,
 }: Props) {
-  const [expanded, setExpanded] = useState<"home" | "insurance" | "inventory" | null>(null);
+  const [expanded, setExpanded] = useState<"home" | "insurance" | "inventory" | null>(
+    hasProperty ? null : "home",
+  );
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -53,7 +55,8 @@ export function OnboardingWizard({
           <SheetTitle>Welcome to FamilyHub SG 👋</SheetTitle>
         </SheetHeader>
         <p className="mt-1 text-xs text-muted-foreground">
-          Four quick things, under a minute each. Skip any.
+          Start with just one. Rough figures are fine and you can change them later. No NRIC or bank
+          login needed.
         </p>
 
         <div className="mt-4 space-y-3 pb-6">
@@ -90,25 +93,28 @@ export function OnboardingWizard({
             <QuickAddInventoryItem onSaved={() => setExpanded(null)} />
           </StepCard>
 
-          <button
-            type="button"
-            onClick={() => {
-              onOpenChange(false);
-              onScrollToLifetimeChart();
-            }}
-            className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-accent/40"
-          >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground">
-              <TrendingUp className="h-4 w-4" />
-            </span>
-            <span className="flex-1">
-              <span className="block text-sm font-semibold">See your Lifetime Chart</span>
-              <span className="block text-xs text-muted-foreground">
-                Your net worth projected forward, year by year.
+          {/* Dec 28 2026: offered only once there is something to chart. */}
+          {(hasProperty || hasInsurance) && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenChange(false);
+                onScrollToLifetimeChart();
+              }}
+              className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-accent/40"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-foreground">
+                <TrendingUp className="h-4 w-4" />
               </span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-          </button>
+              <span className="flex-1">
+                <span className="block text-sm font-semibold">See your Lifetime Chart</span>
+                <span className="block text-xs text-muted-foreground">
+                  Your net worth projected forward, year by year.
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </button>
+          )}
         </div>
 
         <div className="border-t border-border pt-3 text-center">
@@ -270,15 +276,11 @@ function QuickAddProperty({ onSaved }: { onSaved: () => void }) {
 function QuickAddInsurance({ onSaved }: { onSaved: () => void }) {
   const activeHouseholdId = useAppStore((s) => s.activeHouseholdId);
   const qc = useQueryClient();
-  // Defaults to 30 days out so the "we'll alert you 90 days before renewal"
-  // payoff is immediately visible in the dashboard's upcoming list after
-  // saving, rather than the user having to take it on faith.
-  const defaultRenewal = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [premium, setPremium] = useState("");
   const [frequency, setFrequency] = useState("annual");
-  const [renewalDate, setRenewalDate] = useState(defaultRenewal);
+  const [renewalDate, setRenewalDate] = useState("");
   const [saving, setSaving] = useState(false);
 
   async function save() {
@@ -308,7 +310,7 @@ function QuickAddInsurance({ onSaved }: { onSaved: () => void }) {
         start_date: renewalDate || null,
       });
       if (error) throw error;
-      toast.success("Policy added — it will show on your Home dashboard before it renews");
+      toast.success("Policy added");
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["insurance"] });
       qc.invalidateQueries({ queryKey: ["alert-count"] });
@@ -362,12 +364,12 @@ function QuickAddInsurance({ onSaved }: { onSaved: () => void }) {
           </NativeSelect>
         </div>
         <div className="space-y-1.5">
-          <Label className="text-xs">Next renews</Label>
+          <Label className="text-xs">Next renews (optional)</Label>
           <DateInput value={renewalDate} onChange={setRenewalDate} showClear={false} />
         </div>
       </div>
       <p className="rounded-lg bg-accent/50 px-2.5 py-2 text-[11px] text-accent-foreground">
-        💡 It will show on your Home dashboard 90 days before this renews.
+        💡 Add the date and it will show on your Home dashboard before it renews.
       </p>
       <Button className="w-full" onClick={save} disabled={saving}>
         {saving ? "Saving…" : "Save policy"}
