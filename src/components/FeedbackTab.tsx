@@ -1,5 +1,5 @@
 import { MessageCircleHeart } from "lucide-react";
-import { FEEDBACK_FORM_URL, feedbackClickHandler } from "@/lib/feedback";
+import { openFeedback } from "@/lib/feedback";
 
 // Persistent, always-visible way to give feedback — deliberately NOT a
 // one-time banner or a first-visit-only prompt. The whole point is that
@@ -16,16 +16,14 @@ import { FEEDBACK_FORM_URL, feedbackClickHandler } from "@/lib/feedback";
 // AddRecordFab already does on a 375px-wide screen.
 export function FeedbackTab() {
   return (
-    <a
-      href={FEEDBACK_FORM_URL}
-      target="_blank"
-      rel="noreferrer"
-      onClick={feedbackClickHandler("global_tab")}
+    <button
+      type="button"
+      onClick={openFeedback}
       aria-label="Give feedback — we're in beta and read every response"
       title="Give feedback — we're in beta and read every response"
       className="fixed bottom-24 left-4 z-30 flex h-12 w-12 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-[0_4px_14px_rgba(0,0,0,0.18)] transition-transform duration-150 ease-out active:scale-95"
     >
       <MessageCircleHeart className="h-5 w-5" />
-    </a>
+    </button>
   );
 }

@@ -15,6 +15,7 @@ import type { FormEvent } from "react";
 import appCss from "../styles.css?url";
 import { BottomTabs } from "@/components/BottomTabs";
 import { FeedbackTab } from "@/components/FeedbackTab";
+import { FeedbackBox } from "@/components/FeedbackBox";
 import { GuidedTour } from "@/components/GuidedTour";
 import { TourWelcomeScreen } from "@/components/TourWelcomeScreen";
 import { PostLoginPasskeyPrompt } from "@/components/PostLoginPasskeyPrompt";
@@ -486,6 +487,7 @@ function RootContent() {
         </main>
         <BottomTabs />
         <FeedbackTab />
+        <FeedbackBox />
         <GuidedTour />
         <TourWelcomeScreen />
         <PostLoginPasskeyPrompt />

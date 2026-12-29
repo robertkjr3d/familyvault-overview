@@ -15,7 +15,7 @@ import { unlinkedMortgageProperties } from "@/lib/netWorthMath";
 import { isCpfAccountType } from "@/lib/options";
 import { recordConfigs } from "@/lib/recordConfigs";
 import { restoreTrashRow, purgeTrashRowStorage } from "@/lib/mutations";
-import { FEEDBACK_FORM_URL, feedbackClickHandler } from "@/lib/feedback";
+import { openFeedback } from "@/lib/feedback";
 import { useFxRates } from "@/hooks/useFxRates";
 import { useToday } from "@/lib/today";
 import { isSurrenderValueVested } from "@/lib/lifetimeChartMath";
@@ -42,9 +42,6 @@ export const Route = createFileRoute("/settings")({
   component: SettingsPage,
   head: () => ({ meta: [{ title: "Settings — FamilyHub SG" }] }),
 });
-
-// FEEDBACK_FORM_URL now lives in src/lib/feedback.ts (imported above) so
-// it's shared with the new persistent FeedbackTab — both stay in sync.
 
 // Sample-family guests have no Settings page (sign-out, account deletion, invites, exports live here).
 function SettingsPage() {
@@ -1602,11 +1599,7 @@ function SettingsPageInner() {
         </section>
       )}
 
-      {/* Beta Feedback — links out to a Google Form (deliberately not built
-          as an in-app form; a small beta cohort doesn't need custom
-          infrastructure, and a Form's responses drop straight into a
-          spreadsheet for pattern-finding). Swap FEEDBACK_FORM_URL for the
-          real published Google Form link before shipping. */}
+      {/* Feedback opens in the app (FeedbackBox). */}
       <section className="rounded-2xl border border-border bg-card p-4">
         <div className="mb-1 flex items-center gap-2">
           <h2 className="text-sm font-bold">Beta feedback</h2>
@@ -1617,15 +1610,13 @@ function SettingsPageInner() {
         <p className="mb-3 text-xs text-muted-foreground">
           FamilyHub SG is in beta. Specific feedback helps most: what confused you, and where.
         </p>
-        <a
-          href={FEEDBACK_FORM_URL}
-          target="_blank"
-          rel="noreferrer"
-          onClick={feedbackClickHandler("settings")}
+        <button
+          type="button"
+          onClick={openFeedback}
           className="inline-block rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
         >
           Share feedback
-        </a>
+        </button>
       </section>
 
       {/* Demo Mode */}
@@ -2292,8 +2283,7 @@ function trashDeletedOn(deletedAt: string | null | undefined): string {
 // of rows that were deleted together (an Inventory folder + everything that
 // was inside it) and must be restored/purged together.
 type TrashDisplayEntry =
-  | { kind: "single"; item: any }
-  | { kind: "batch"; batchId: string; items: any[] };
+  { kind: "single"; item: any } | { kind: "batch"; batchId: string; items: any[] };
 
 function RecycleBin({
   householdId,

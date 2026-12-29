@@ -1,3 +1,5 @@
+import { HeardFromChips } from "@/components/HeardFromChips";
+import { hasAnsweredHeardFrom, sendFeedback } from "@/lib/feedback";
 import { useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -47,6 +49,8 @@ export function OnboardingWizard({
   const [expanded, setExpanded] = useState<"home" | "insurance" | "inventory" | null>(
     hasProperty ? null : "home",
   );
+  const [heard, setHeard] = useState("");
+  const [askSource] = useState(() => !hasAnsweredHeardFrom());
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -116,6 +120,16 @@ export function OnboardingWizard({
             </button>
           )}
         </div>
+
+        {askSource && (
+          <HeardFromChips
+            value={heard}
+            onPick={(v) => {
+              setHeard(v);
+              void sendFeedback({ heard_from: v });
+            }}
+          />
+        )}
 
         <div className="border-t border-border pt-3 text-center">
           <button
