@@ -14,13 +14,15 @@ export const HEARD_FROM = [
   "Other",
 ];
 
-const HEARD_KEY = "fh_heard_from";
-export function hasAnsweredHeardFrom() {
-  try {
-    return localStorage.getItem(HEARD_KEY) === "1";
-  } catch {
-    return false;
-  }
+// Remembered on the account (not the browser), so each person is asked once on any device.
+type Asked = "heard_answered" | "exit_asked";
+export async function wasAsked(key: Asked) {
+  const { data } = await supabase.auth.getSession();
+  return !data.session || data.session.user.user_metadata?.[key] === true;
+}
+export async function markAsked(key: Asked) {
+  const { error } = await supabase.auth.updateUser({ data: { [key]: true } });
+  return !error;
 }
 
 // Insert only: nobody can read this table from the app (see supabase/add-feedback.sql).
@@ -29,12 +31,7 @@ export async function sendFeedback(row: { heard_from?: string; message?: string 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { error } = await (supabase as any).from("feedback").insert(row);
   if (error) return false;
-  if (row.heard_from) {
-    try {
-      localStorage.setItem(HEARD_KEY, "1");
-    } catch {
-      /* private mode: ask again next time */
-    }
-  }
+  if (row.heard_from) void markAsked("heard_answered");
+  if (row.message) void markAsked("exit_asked");
   return true;
 }

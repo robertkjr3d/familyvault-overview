@@ -1,6 +1,6 @@
 import { HeardFromChips } from "@/components/HeardFromChips";
-import { hasAnsweredHeardFrom, sendFeedback } from "@/lib/feedback";
-import { useRef, useState, type ReactNode } from "react";
+import { sendFeedback, wasAsked } from "@/lib/feedback";
+import { useRef, useState, type ReactNode, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAppStore } from "@/lib/store";
@@ -50,7 +50,10 @@ export function OnboardingWizard({
     hasProperty ? null : "home",
   );
   const [heard, setHeard] = useState("");
-  const [askSource] = useState(() => !hasAnsweredHeardFrom());
+  const [askSource, setAskSource] = useState(false);
+  useEffect(() => {
+    void wasAsked("heard_answered").then((asked) => setAskSource(!asked));
+  }, []);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -126,7 +129,12 @@ export function OnboardingWizard({
             value={heard}
             onPick={(v) => {
               setHeard(v);
-              void sendFeedback({ heard_from: v });
+              if (!v.startsWith("Other")) void sendFeedback({ heard_from: v });
+            }}
+            onSave={() => {
+              void sendFeedback({ heard_from: heard }).then(
+                (ok) => ok && toast.success("Thank you!", { duration: 3000 }),
+              );
             }}
           />
         )}

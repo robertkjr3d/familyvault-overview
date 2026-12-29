@@ -8,11 +8,9 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { HeardFromChips } from "@/components/HeardFromChips";
-import { OPEN_FEEDBACK_EVENT, hasAnsweredHeardFrom, sendFeedback } from "@/lib/feedback";
+import { OPEN_FEEDBACK_EVENT, markAsked, sendFeedback, wasAsked } from "@/lib/feedback";
 
-const ASKED_KEY = "fh_exit_asked";
-
-// Opened by the feedback button, or once per browser when a mouse leaves through the top of the
+// Opened by the feedback button, or once per account when a mouse leaves through the top of the
 // window ("before you go"). Phones have no mouse, so they only get the button.
 export function FeedbackBox() {
   const [open, setOpen] = useState(false);
@@ -20,6 +18,11 @@ export function FeedbackBox() {
   const [message, setMessage] = useState("");
   const [heard, setHeard] = useState("");
   const [busy, setBusy] = useState(false);
+  const [askHeard, setAskHeard] = useState(false);
+
+  useEffect(() => {
+    if (open) void wasAsked("heard_answered").then((asked) => setAskHeard(!asked));
+  }, [open]);
 
   useEffect(() => {
     const show = () => {
@@ -27,19 +30,20 @@ export function FeedbackBox() {
       setOpen(true);
     };
     const loadedAt = Date.now();
-    const onLeave = (e: MouseEvent) => {
-      if (e.clientY > 0 || Date.now() - loadedAt < 30_000) return;
+    let checking = false;
+    const busyScreen = () => document.querySelector('[role="dialog"], .driver-popover');
+    const onLeave = async (e: MouseEvent) => {
+      if (checking || e.clientY > 0 || Date.now() - loadedAt < 30_000) return;
       if (!window.matchMedia("(pointer: fine)").matches) return;
       // Never on top of a form, the setup screen or the tour.
-      if (document.querySelector('[role="dialog"], .driver-popover')) return;
-      try {
-        if (localStorage.getItem(ASKED_KEY)) return;
-        localStorage.setItem(ASKED_KEY, "1");
-      } catch {
-        return;
+      if (busyScreen()) return;
+      checking = true;
+      // Saved to the account first: if that fails, stay quiet rather than risk asking again.
+      if (!(await wasAsked("exit_asked")) && (await markAsked("exit_asked")) && !busyScreen()) {
+        setLeaving(true);
+        setOpen(true);
       }
-      setLeaving(true);
-      setOpen(true);
+      checking = false;
     };
     window.addEventListener(OPEN_FEEDBACK_EVENT, show);
     document.documentElement.addEventListener("mouseleave", onLeave);
@@ -63,7 +67,9 @@ export function FeedbackBox() {
     setMessage("");
     setHeard("");
     setOpen(false);
-    toast.success("Thank you. We read every message.", { duration: 4000 });
+    toast.success("Thank you very much for your valuable feedback. We appreciate it!", {
+      duration: 5000,
+    });
   }
 
   return (
@@ -81,7 +87,7 @@ export function FeedbackBox() {
           aria-label="Your feedback"
           className="w-full rounded-lg border border-border bg-background p-2 text-base sm:text-sm"
         />
-        {!hasAnsweredHeardFrom() && <HeardFromChips value={heard} onPick={setHeard} />}
+        {askHeard && <HeardFromChips value={heard} onPick={setHeard} />}
         <button
           type="button"
           onClick={send}
