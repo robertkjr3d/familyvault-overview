@@ -132,8 +132,10 @@ export function OnboardingWizard({
               if (!v.startsWith("Other")) void sendFeedback({ heard_from: v });
             }}
             onSave={() => {
-              void sendFeedback({ heard_from: heard }).then(
-                (ok) => ok && toast.success("Thank you!", { duration: 3000 }),
+              void sendFeedback({ heard_from: heard }).then((ok) =>
+                ok
+                  ? toast.success("Thank you!", { duration: 3000 })
+                  : toast.error("That did not save. Please try again.", { duration: 5000 }),
               );
             }}
           />

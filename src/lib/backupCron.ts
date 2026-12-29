@@ -180,6 +180,7 @@ const EXTRA_TABLES = [
   "advisor_invites",
   "advisor_record_notes",
   "advisor_policy_charts",
+  "feedback",
 ];
 
 const BACKUP_TABLES = [...CORE_TABLES, ...EXTRA_TABLES];

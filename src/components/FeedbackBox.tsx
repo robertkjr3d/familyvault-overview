@@ -31,7 +31,8 @@ export function FeedbackBox() {
     };
     const loadedAt = Date.now();
     let checking = false;
-    const busyScreen = () => document.querySelector('[role="dialog"], .driver-popover');
+    const busyScreen = () =>
+      document.querySelector('[role="dialog"], .driver-popover, .fixed.inset-0');
     const onLeave = async (e: MouseEvent) => {
       if (checking || e.clientY > 0 || Date.now() - loadedAt < 30_000) return;
       if (!window.matchMedia("(pointer: fine)").matches) return;
