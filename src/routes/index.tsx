@@ -395,6 +395,17 @@ function Dashboard() {
   const investmentsValue = totalWithFx(investmentTotals, fxRates);
   const liquidSavingsValue = totalWithFx(liquidSavingsTotals, fxRates);
   const cpfValue = totalWithFx(cpfTotals, fxRates);
+  // SRS is savings, but not emergency money: early withdrawal is taxed and penalised.
+  const emergencyCash = totalWithFx(
+    groupByCurrency(
+      savings.filter(
+        (a: any) =>
+          !isCpfAccountType(a.account_type) && !String(a.account_type ?? "").startsWith("SRS"),
+      ),
+      (a: any) => a.balance,
+    ),
+    fxRates,
+  );
   const savingsValue = liquidSavingsValue + cpfValue;
   const otherAssetsValue = totalWithFx(otherAssetsTotals, fxRates);
   // Surrender value of insurance policies (e.g. savings/endowment plans) — treated as a
@@ -808,27 +819,27 @@ function Dashboard() {
           detail: "Set monthly expenses in Settings to calculate",
           href: "/settings",
         };
-      // Deliberately excludes CPF — it isn't freely withdrawable for an actual
-      // emergency, unlike liquidSavingsValue. Stated in the detail text so this
+      // Deliberately excludes CPF — or SRS: neither is freely withdrawable in an actual
+      // emergency. Stated in the detail text so this
       // exclusion is visible in the app, not just in a code comment.
-      if (liquidSavingsValue >= monthlyOut * 3)
+      if (emergencyCash >= monthlyOut * 3)
         return {
           label: "Emergency fund",
           status: "pass",
-          detail: `${(liquidSavingsValue / monthlyOut).toFixed(1)} months of expenses covered (excl. CPF)`,
+          detail: `${(emergencyCash / monthlyOut).toFixed(1)} months of expenses covered (excl. CPF and SRS)`,
           href: "/savings",
         };
-      if (liquidSavingsValue >= monthlyOut)
+      if (emergencyCash >= monthlyOut)
         return {
           label: "Emergency fund",
           status: "warning",
-          detail: `Only ${(liquidSavingsValue / monthlyOut).toFixed(1)} months covered (excl. CPF) — aim for 3+`,
+          detail: `Only ${(emergencyCash / monthlyOut).toFixed(1)} months covered (excl. CPF and SRS) — aim for 3+`,
           href: "/savings",
         };
       return {
         label: "Emergency fund",
         status: "fail",
-        detail: "Less than 1 month of expenses in savings (excl. CPF)",
+        detail: "Less than 1 month of expenses in savings (excl. CPF and SRS)",
         href: "/savings",
       };
     })(),
