@@ -1,3 +1,4 @@
+import { SectionIcon } from "@/components/SectionIcon";
 import { Bell } from "lucide-react";
 import { noteCount } from "@/lib/notesHtml";
 import { useState } from "react";
@@ -118,7 +119,7 @@ function AlertLabel({ text }: { text: string }) {
   return (
     <span className="flex items-center gap-1 whitespace-nowrap">
       {text}
-      <Bell className="h-3 w-3 fill-yellow-500 text-yellow-500" />
+      <Bell className="h-3 w-3 text-muted-foreground" />
     </span>
   );
 }
@@ -208,7 +209,7 @@ function CardRow({
 
         <CollapsibleSection
           id={`notes-${card.id}`}
-          icon={<span>📝</span>}
+          icon={<SectionIcon name="notes" />}
           title="Notes"
           count={noteCount(card.notes)}
           open={section === "notes"}
@@ -224,7 +225,7 @@ function CardRow({
 
         <CollapsibleSection
           id={`reminders-${card.id}`}
-          icon={<span>🔔</span>}
+          icon={<SectionIcon name="reminders" />}
           title="Reminders"
           count={reminderCount}
           open={section === "reminders"}
@@ -238,7 +239,7 @@ function CardRow({
 
         <CollapsibleSection
           id={`history-${card.id}`}
-          icon={<span>🔄</span>}
+          icon={<SectionIcon name="updates" />}
           title="Add an Update"
           count={historyCount}
           open={section === "history"}
@@ -249,7 +250,7 @@ function CardRow({
 
         <CollapsibleSection
           id={`audit-${card.id}`}
-          icon={<span>🛡️</span>}
+          icon={<SectionIcon name="audit" />}
           title="Audit Trail"
           count={auditCount}
           open={section === "audit"}
@@ -260,7 +261,7 @@ function CardRow({
 
         <CollapsibleSection
           id={`documents-${card.id}`}
-          icon={<span>📎</span>}
+          icon={<SectionIcon name="documents" />}
           title="Documents"
           count={documentsCount}
           open={section === "documents"}

@@ -2,7 +2,7 @@
 SET check_function_bodies = false;
 SET search_path = public, extensions;
 
--- Schema snapshot generated 2026-12-27T00:38:12Z | database postgres | PostgreSQL 17.6
+-- Schema snapshot generated 2026-12-30T16:16:51Z | database postgres | PostgreSQL 17.6
 
 CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
 
@@ -194,6 +194,14 @@ CREATE TABLE public.estate_checklist (
   external_url text,
   notes text,
   updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE public.feedback (
+  id bigint GENERATED ALWAYS AS IDENTITY NOT NULL,
+  user_id uuid DEFAULT auth.uid(),
+  heard_from text,
+  message text,
+  created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE public.fx_rates (
@@ -599,6 +607,8 @@ ALTER TABLE ONLY public.error_logs ADD CONSTRAINT error_logs_pkey PRIMARY KEY (i
 
 ALTER TABLE ONLY public.estate_checklist ADD CONSTRAINT estate_checklist_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY public.feedback ADD CONSTRAINT feedback_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY public.fx_rates ADD CONSTRAINT fx_rates_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.gobag_items ADD CONSTRAINT gobag_items_pkey PRIMARY KEY (id);
@@ -677,6 +687,12 @@ ALTER TABLE ONLY public.advisor_record_notes ADD CONSTRAINT advisor_record_notes
 
 ALTER TABLE ONLY public.audit_log ADD CONSTRAINT audit_log_action_check CHECK ((action = ANY (ARRAY['INSERT'::text, 'UPDATE'::text, 'DELETE'::text])));
 
+ALTER TABLE ONLY public.feedback ADD CONSTRAINT feedback_check CHECK (((heard_from IS NOT NULL) OR (message IS NOT NULL)));
+
+ALTER TABLE ONLY public.feedback ADD CONSTRAINT feedback_heard_from_check CHECK ((char_length(heard_from) <= 40));
+
+ALTER TABLE ONLY public.feedback ADD CONSTRAINT feedback_message_check CHECK ((char_length(message) <= 1000));
+
 ALTER TABLE ONLY public.household_invites ADD CONSTRAINT household_invites_role_check CHECK ((role = ANY (ARRAY['member'::text, 'viewer'::text])));
 
 ALTER TABLE ONLY public.household_users ADD CONSTRAINT household_users_role_check CHECK ((role = ANY (ARRAY['owner'::text, 'member'::text, 'viewer'::text])));
@@ -726,6 +742,8 @@ ALTER TABLE ONLY public.dismissed_dashboard_items ADD CONSTRAINT dismissed_dashb
 ALTER TABLE ONLY public.error_logs ADD CONSTRAINT error_logs_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.estate_checklist ADD CONSTRAINT estate_checklist_household_id_fkey FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.feedback ADD CONSTRAINT feedback_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY public.gobag_items ADD CONSTRAINT gobag_items_household_id_fkey FOREIGN KEY (household_id) REFERENCES households(id);
 
@@ -1148,6 +1166,21 @@ BEGIN
   RETURN NEW;
 END;
 $function$
+;
+
+CREATE OR REPLACE FUNCTION public.feedback_daily_cap()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  if (select count(*) from public.feedback
+      where user_id = new.user_id and created_at > now() - interval '1 day') >= 20 then
+    raise exception 'daily feedback limit reached';
+  end if;
+  return new;
+end $function$
 ;
 
 CREATE OR REPLACE FUNCTION public.get_database_size_mb()
@@ -1764,6 +1797,9 @@ GRANT EXECUTE ON FUNCTION public.ensure_household_default_member() TO anon;
 GRANT EXECUTE ON FUNCTION public.ensure_household_default_member() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.ensure_household_default_member() TO service_role;
 
+REVOKE ALL ON FUNCTION public.feedback_daily_cap() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.feedback_daily_cap() TO service_role;
+
 REVOKE ALL ON FUNCTION public.get_database_size_mb() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_database_size_mb() TO service_role;
 
@@ -2036,6 +2072,8 @@ ALTER TABLE public.error_logs ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.estate_checklist ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE public.feedback ENABLE ROW LEVEL SECURITY;
+
 ALTER TABLE public.fx_rates ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.gobag_items ENABLE ROW LEVEL SECURITY;
@@ -2197,6 +2235,9 @@ CREATE POLICY estate_checklist_select ON public.estate_checklist AS PERMISSIVE F
 CREATE POLICY estate_checklist_update ON public.estate_checklist AS PERMISSIVE FOR UPDATE TO public
   USING (is_household_editor(household_id))
   WITH CHECK (is_household_editor(household_id));
+
+CREATE POLICY "add own feedback" ON public.feedback AS PERMISSIVE FOR INSERT TO authenticated
+  WITH CHECK ((user_id = auth.uid()));
 
 CREATE POLICY "household members can read fx rates" ON public.fx_rates AS PERMISSIVE FOR SELECT TO authenticated
   USING (true);
@@ -2545,6 +2586,8 @@ CREATE TRIGGER trg_credit_cards_updated_at BEFORE UPDATE ON public.credit_cards 
 
 CREATE TRIGGER limit_error_log_writes_before_insert BEFORE INSERT ON public.error_logs FOR EACH ROW EXECUTE FUNCTION limit_error_log_writes();
 
+CREATE TRIGGER feedback_daily_cap BEFORE INSERT ON public.feedback FOR EACH ROW EXECUTE FUNCTION feedback_daily_cap();
+
 CREATE TRIGGER trg_cascade_reminders_health AFTER DELETE ON public.health_conditions FOR EACH ROW EXECUTE FUNCTION cascade_reminders_for_entity('health');
 
 CREATE TRIGGER trg_health_conditions_updated_at BEFORE UPDATE ON public.health_conditions FOR EACH ROW EXECUTE FUNCTION set_updated_at();
@@ -2691,6 +2734,8 @@ GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.estate_checklist TO service_role;
 
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.feedback TO service_role;
+
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.fx_rates TO anon;
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.fx_rates TO authenticated;
@@ -2828,6 +2873,10 @@ GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.user_profiles TO authenticated;
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.user_profiles TO service_role;
+
+GRANT INSERT (heard_from) ON TABLE public.feedback TO authenticated;
+
+GRANT INSERT (message) ON TABLE public.feedback TO authenticated;
 
 GRANT UPDATE (name) ON TABLE public.households TO authenticated;
 

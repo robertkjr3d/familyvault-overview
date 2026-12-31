@@ -1,3 +1,4 @@
+import { SectionIcon } from "@/components/SectionIcon";
 import { createFileRoute, Navigate, useBlocker } from "@tanstack/react-router";
 import { useIsGuest } from "@/hooks/useIsGuest";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -2165,7 +2166,7 @@ function DismissedHistory({ householdId }: { householdId: string | null }) {
     <section className="rounded-2xl border border-border bg-card p-4">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold flex items-center gap-1.5">
-          <span>🔔</span> Completed & Dismissed
+          <SectionIcon name="reminders" /> Completed & Dismissed
         </h2>
         <button
           onPointerDown={() => setExpanded((v) => !v)}

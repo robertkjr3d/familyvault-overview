@@ -1,3 +1,4 @@
+import { SectionIcon } from "@/components/SectionIcon";
 import { AddRecordFab } from "@/components/AddRecordFab";
 import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { noteCount } from "@/lib/notesHtml";
@@ -239,7 +240,7 @@ function AlertLabel({ text }: { text: string }) {
   return (
     <span className="flex items-center gap-1 whitespace-nowrap">
       {text}
-      <Bell className="h-3 w-3 fill-yellow-500 text-yellow-500" />
+      <Bell className="h-3 w-3 text-muted-foreground" />
     </span>
   );
 }
@@ -372,7 +373,7 @@ function SavingsRow({
 
         <CollapsibleSection
           id={`notes-${a.id}`}
-          icon={<span>📝</span>}
+          icon={<SectionIcon name="notes" />}
           title="Notes"
           count={noteCount(a.notes)}
           open={section === "notes"}
@@ -383,7 +384,7 @@ function SavingsRow({
 
         <CollapsibleSection
           id={`reminders-${a.id}`}
-          icon={<span>🔔</span>}
+          icon={<SectionIcon name="reminders" />}
           title="Reminders"
           count={reminderCount}
           open={section === "reminders"}
@@ -397,7 +398,7 @@ function SavingsRow({
 
         <CollapsibleSection
           id={`history-${a.id}`}
-          icon={<span>🔄</span>}
+          icon={<SectionIcon name="updates" />}
           title="Add an Update"
           count={historyCount}
           open={section === "history"}
@@ -408,7 +409,7 @@ function SavingsRow({
 
         <CollapsibleSection
           id={`audit-${a.id}`}
-          icon={<span>🛡️</span>}
+          icon={<SectionIcon name="audit" />}
           title="Audit Trail"
           count={auditCount}
           open={section === "audit"}
@@ -419,7 +420,7 @@ function SavingsRow({
 
         <CollapsibleSection
           id={`documents-${a.id}`}
-          icon={<span>📎</span>}
+          icon={<SectionIcon name="documents" />}
           title="Documents"
           count={documentsCount}
           open={section === "documents"}

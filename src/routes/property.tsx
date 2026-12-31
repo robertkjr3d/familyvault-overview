@@ -1,3 +1,4 @@
+import { SectionIcon } from "@/components/SectionIcon";
 import { useState } from "react";
 import { noteCount } from "@/lib/notesHtml";
 import { HistoryLog } from "@/components/HistoryLog";
@@ -393,7 +394,7 @@ function PropertyRow({
 
         <CollapsibleSection
           id={`notes-${p.id}`}
-          icon={<span>📝</span>}
+          icon={<SectionIcon name="notes" />}
           title="Notes"
           count={noteCount(p.notes)}
           open={section === "notes"}
@@ -403,7 +404,7 @@ function PropertyRow({
         </CollapsibleSection>
         <CollapsibleSection
           id={`reminders-${p.id}`}
-          icon={<span>🔔</span>}
+          icon={<SectionIcon name="reminders" />}
           title="Reminders"
           count={reminderCount}
           open={section === "reminders"}
@@ -416,7 +417,7 @@ function PropertyRow({
         </CollapsibleSection>
         <CollapsibleSection
           id={`history-${p.id}`}
-          icon={<span>🔄</span>}
+          icon={<SectionIcon name="updates" />}
           title="Add an Update"
           count={historyCount}
           open={section === "history"}
@@ -427,7 +428,7 @@ function PropertyRow({
 
         <CollapsibleSection
           id={`audit-${p.id}`}
-          icon={<span>🛡️</span>}
+          icon={<SectionIcon name="audit" />}
           title="Audit Trail"
           count={auditCount}
           open={section === "audit"}
@@ -437,7 +438,7 @@ function PropertyRow({
         </CollapsibleSection>
         <CollapsibleSection
           id={`documents-${p.id}`}
-          icon={<span>📎</span>}
+          icon={<SectionIcon name="documents" />}
           title="Documents"
           count={documentsCount}
           open={section === "documents"}

@@ -1,3 +1,4 @@
+import { SectionIcon } from "@/components/SectionIcon";
 import { useState } from "react";
 import { noteCount } from "@/lib/notesHtml";
 import { useCurrentRole } from "@/lib/useCurrentRole";
@@ -542,7 +543,7 @@ function InvestmentRow({
 
         <CollapsibleSection
           id={`notes-${inv.id}`}
-          icon={<span>📝</span>}
+          icon={<SectionIcon name="notes" />}
           title="Notes"
           count={noteCount(inv.notes)}
           open={section === "notes"}
@@ -553,7 +554,7 @@ function InvestmentRow({
 
         {advisorNotes.length > 0 && (
           <CollapsibleSection
-            icon={<span>💬</span>}
+            icon={<SectionIcon name="adviser" />}
             title="Adviser's Note"
             count={advisorNotes.length}
             defaultOpen
@@ -574,7 +575,7 @@ function InvestmentRow({
 
         <CollapsibleSection
           id={`reminders-${inv.id}`}
-          icon={<span>🔔</span>}
+          icon={<SectionIcon name="reminders" />}
           title="Reminders"
           count={reminderCount}
           open={section === "reminders"}
@@ -588,7 +589,7 @@ function InvestmentRow({
 
         <CollapsibleSection
           id={`history-${inv.id}`}
-          icon={<span>🔄</span>}
+          icon={<SectionIcon name="updates" />}
           title="Add an Update"
           count={historyCount}
           open={section === "history"}
@@ -599,7 +600,7 @@ function InvestmentRow({
 
         <CollapsibleSection
           id={`audit-${inv.id}`}
-          icon={<span>🛡️</span>}
+          icon={<SectionIcon name="audit" />}
           title="Audit Trail"
           count={auditCount}
           open={section === "audit"}
@@ -610,7 +611,7 @@ function InvestmentRow({
 
         <CollapsibleSection
           id={`documents-${inv.id}`}
-          icon={<span>📎</span>}
+          icon={<SectionIcon name="documents" />}
           title="Documents"
           count={documentsCount}
           open={section === "documents"}
@@ -631,7 +632,7 @@ function AlertLabel({ text }: { text: string }) {
   return (
     <span className="flex items-center gap-1 whitespace-nowrap">
       {text}
-      <Bell className="h-3 w-3 fill-yellow-500 text-yellow-500" />
+      <Bell className="h-3 w-3 text-muted-foreground" />
     </span>
   );
 }

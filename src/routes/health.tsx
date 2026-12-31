@@ -1,3 +1,4 @@
+import { SectionIcon } from "@/components/SectionIcon";
 import { AddRecordFab } from "@/components/AddRecordFab";
 import { EmptyAddTile } from "@/components/EmptyAddTile";
 import { noteCount } from "@/lib/notesHtml";
@@ -145,13 +146,13 @@ function HealthRow({
         action={c.details}
         actionLabel="Details"
       >
-        <CollapsibleSection icon={<span>📝</span>} title="Notes" count={noteCount(c.notes)}>
+        <CollapsibleSection icon={<SectionIcon name="notes" />} title="Notes" count={noteCount(c.notes)}>
           <NotesEditor table="health_conditions" queryKey="health" id={c.id} value={c.notes} />
         </CollapsibleSection>
-        <CollapsibleSection icon={<span>🔄</span>} title="Add an Update">
+        <CollapsibleSection icon={<SectionIcon name="updates" />} title="Add an Update">
           <HistoryLog entityType="health" entityId={c.id} />
         </CollapsibleSection>
-        <CollapsibleSection icon={<span>📎</span>} title="Documents">
+        <CollapsibleSection icon={<SectionIcon name="documents" />} title="Documents">
           <DocumentsList entityType="health" entityId={c.id} />
         </CollapsibleSection>
 

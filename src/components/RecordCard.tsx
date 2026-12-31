@@ -559,7 +559,7 @@ export function RecordCard({
                   active
                   label={`${reminderCount} reminder${reminderCount === 1 ? "" : "s"}`}
                 >
-                  <Bell className="h-3.5 w-3.5 fill-yellow-500 text-yellow-500" />
+                  <Bell className="h-3.5 w-3.5 text-muted-foreground" />
                   <span>{reminderCount}</span>
                 </CardIconButton>
               )}

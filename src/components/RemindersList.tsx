@@ -91,7 +91,7 @@ export function RemindersList({ entityType, entityId }: { entityType: string; en
                 : "border-border bg-muted/40"
             }`}
           >
-            <Bell className={`h-3.5 w-3.5 shrink-0 fill-yellow-500 text-yellow-500`} />
+            <Bell className={`h-3.5 w-3.5 shrink-0 text-muted-foreground`} />
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium truncate">{r.what}</p>
               <p

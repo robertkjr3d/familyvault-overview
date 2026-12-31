@@ -1,3 +1,4 @@
+import { SectionIcon } from "@/components/SectionIcon";
 import { useState } from "react";
 import { noteCount } from "@/lib/notesHtml";
 import { AddRecordFab } from "@/components/AddRecordFab";
@@ -197,7 +198,7 @@ function AssetRow({
 
         <CollapsibleSection
           id={`notes-${asset.id}`}
-          icon={<span>📝</span>}
+          icon={<SectionIcon name="notes" />}
           title="Notes"
           count={noteCount(asset.notes)}
           open={section === "notes"}
@@ -213,7 +214,7 @@ function AssetRow({
 
         <CollapsibleSection
           id={`reminders-${asset.id}`}
-          icon={<span>🔔</span>}
+          icon={<SectionIcon name="reminders" />}
           title="Reminders"
           count={reminderCount}
           open={section === "reminders"}
@@ -227,7 +228,7 @@ function AssetRow({
 
         <CollapsibleSection
           id={`history-${asset.id}`}
-          icon={<span>🔄</span>}
+          icon={<SectionIcon name="updates" />}
           title="Add an Update"
           count={historyCount}
           open={section === "history"}
@@ -238,7 +239,7 @@ function AssetRow({
 
         <CollapsibleSection
           id={`audit-${asset.id}`}
-          icon={<span>🛡️</span>}
+          icon={<SectionIcon name="audit" />}
           title="Audit Trail"
           count={auditCount}
           open={section === "audit"}
@@ -249,7 +250,7 @@ function AssetRow({
 
         <CollapsibleSection
           id={`documents-${asset.id}`}
-          icon={<span>📎</span>}
+          icon={<SectionIcon name="documents" />}
           title="Documents"
           count={documentsCount}
           open={section === "documents"}

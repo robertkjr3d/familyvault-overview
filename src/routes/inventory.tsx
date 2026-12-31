@@ -2064,7 +2064,7 @@ function FolderSheet({
                           {it.warranty_date && (
                             <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
                               Warranty/Expiry: {fmtDate(it.warranty_date)}
-                              <Bell className="h-3 w-3 fill-yellow-500 text-yellow-500" />
+                              <Bell className="h-3 w-3 text-muted-foreground" />
                             </div>
                           )}
                         </div>
@@ -2293,7 +2293,7 @@ function AddItemForm({ folderId, onDone }: { folderId: string; onDone: () => voi
       </div>
       <div className="space-y-1.5">
         <Label className="text-xs flex items-center gap-1">
-          Warranty/Expiry date <Bell className="h-3 w-3 fill-yellow-500 text-yellow-500" />
+          Warranty/Expiry date <Bell className="h-3 w-3 text-muted-foreground" />
         </Label>
         <DateInput value={warranty} onChange={setWarranty} className="h-9 w-full" />
       </div>
@@ -2589,7 +2589,7 @@ function EditItemForm({ item, onDone }: { item: Item; onDone: () => void }) {
       </div>
       <div className="space-y-1.5">
         <Label className="text-xs flex items-center gap-1">
-          Warranty/Expiry date <Bell className="h-3 w-3 fill-yellow-500 text-yellow-500" />
+          Warranty/Expiry date <Bell className="h-3 w-3 text-muted-foreground" />
         </Label>
         <DateInput value={warranty} onChange={setWarranty} className="h-9 w-full" />
       </div>
@@ -2599,7 +2599,7 @@ function EditItemForm({ item, onDone }: { item: Item; onDone: () => void }) {
       </div>
       <div className="rounded-xl border border-border bg-muted/40 p-3">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-          <Bell className="h-3.5 w-3.5 fill-yellow-500 text-yellow-500" /> Reminders
+          <Bell className="h-3.5 w-3.5 text-muted-foreground" /> Reminders
         </div>
         <div className="mt-2">
           <RemindersList entityType="inventory" entityId={item.id} />

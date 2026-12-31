@@ -1,3 +1,4 @@
+import { SectionIcon } from "@/components/SectionIcon";
 import { useState } from "react";
 import { noteCount } from "@/lib/notesHtml";
 import { AddRecordFab } from "@/components/AddRecordFab";
@@ -134,7 +135,7 @@ function AlertLabel({ text }: { text: string }) {
   return (
     <span className="flex items-center gap-1 whitespace-nowrap">
       {text}
-      <Bell className="h-3 w-3 fill-yellow-500 text-yellow-500" />
+      <Bell className="h-3 w-3 text-muted-foreground" />
     </span>
   );
 }
@@ -291,13 +292,13 @@ function LoanRow({
           )}
         </Section>
 
-        <CollapsibleSection icon={<span>📊</span>} title="Loan Rate Schedule">
+        <CollapsibleSection icon={<SectionIcon name="chart" />} title="Loan Rate Schedule">
           <RateSchedule loanId={l.id} />
         </CollapsibleSection>
 
         <CollapsibleSection
           id={`notes-${l.id}`}
-          icon={<span>📝</span>}
+          icon={<SectionIcon name="notes" />}
           title="Notes"
           count={noteCount(l.notes)}
           open={section === "notes"}
@@ -308,7 +309,7 @@ function LoanRow({
 
         <CollapsibleSection
           id={`reminders-${l.id}`}
-          icon={<span>🔔</span>}
+          icon={<SectionIcon name="reminders" />}
           title="Reminders"
           count={reminderCount}
           open={section === "reminders"}
@@ -323,7 +324,7 @@ function LoanRow({
 
         <CollapsibleSection
           id={`history-${l.id}`}
-          icon={<span>🔄</span>}
+          icon={<SectionIcon name="updates" />}
           title="Add an Update"
           count={historyCount}
           open={section === "history"}
@@ -334,7 +335,7 @@ function LoanRow({
 
         <CollapsibleSection
           id={`audit-${l.id}`}
-          icon={<span>🛡️</span>}
+          icon={<SectionIcon name="audit" />}
           title="Audit Trail"
           count={auditCount}
           open={section === "audit"}
@@ -345,7 +346,7 @@ function LoanRow({
 
         <CollapsibleSection
           id={`documents-${l.id}`}
-          icon={<span>📎</span>}
+          icon={<SectionIcon name="documents" />}
           title="Documents"
           count={documentsCount}
           open={section === "documents"}

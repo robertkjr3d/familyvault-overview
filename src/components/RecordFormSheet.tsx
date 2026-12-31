@@ -228,7 +228,7 @@ export function RecordFormSheet({
                     <Label htmlFor={f.key} className="text-xs">
                       <span className="flex items-center gap-1">
                         {f.label}
-                        {ALERT_FIELDS.has(f.key) && <Bell className="h-3 w-3 fill-yellow-500 text-yellow-500" />}
+                        {ALERT_FIELDS.has(f.key) && <Bell className="h-3 w-3 text-muted-foreground" />}
                         {f.required && <span className="text-urgent"> *</span>}
                       </span>
                     </Label>

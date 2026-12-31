@@ -108,7 +108,7 @@ export function ReminderButton({ entityType, entityId }: { entityType: string; e
     <Sheet open={open} onOpenChange={setOpen} modal={!activeTour}>
       <SheetTrigger asChild>
         <Button size="sm" variant="outline" data-tour="reminder-trigger">
-          <Bell className="mr-1 h-3.5 w-3.5 fill-yellow-500 text-yellow-500" /> Set Reminder
+          <Bell className="mr-1 h-3.5 w-3.5 text-muted-foreground" /> Set Reminder
         </Button>
       </SheetTrigger>
       <SheetContent
