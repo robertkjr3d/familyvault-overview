@@ -1,3 +1,5 @@
+import { supabase } from "@/integrations/supabase/client";
+import { isGuestUser } from "@/lib/guest";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -19,9 +21,13 @@ export function FeedbackBox() {
   const [heard, setHeard] = useState("");
   const [busy, setBusy] = useState(false);
   const [askHeard, setAskHeard] = useState(false);
+  const [guest, setGuest] = useState(false);
 
   useEffect(() => {
-    if (open) void wasAsked("heard_answered").then((asked) => setAskHeard(!asked));
+    if (!open) return;
+    void wasAsked("heard_answered").then((asked) => setAskHeard(!asked));
+    // A sample-family guest has no email, so a reply cannot be promised.
+    void supabase.auth.getSession().then(({ data }) => setGuest(isGuestUser(data.session?.user)));
   }, [open]);
 
   useEffect(() => {
@@ -97,7 +103,11 @@ export function FeedbackBox() {
         >
           Send
         </button>
-        <p className="text-[11px] text-muted-foreground">Sent with your account so we can reply.</p>
+        <p className="text-[11px] text-muted-foreground">
+          {guest
+            ? "Add your email if you would like a reply."
+            : "Sent with your account so we can reply."}
+        </p>
       </DialogContent>
     </Dialog>
   );
