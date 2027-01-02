@@ -9,7 +9,7 @@ import { format } from "date-fns";
 import { useAppStore } from "@/lib/store";
 import { getDisplayUrl } from "@/lib/storageUrls";
 import { useCurrentRole } from "@/lib/useCurrentRole";
-import { validateVaultDoc } from "@/lib/uploadValidation";
+import { humanSize, validateVaultDoc } from "@/lib/uploadValidation";
 import { checkHouseholdQuota } from "@/lib/storageQuota";
 
 export function DocumentsList({ entityType, entityId }: { entityType: string; entityId: string }) {
@@ -102,12 +102,12 @@ export function DocumentsList({ entityType, entityId }: { entityType: string; en
       });
       if (rpcErr) console.error("Failed to update storage usage counter:", rpcErr.message);
       qc.invalidateQueries({ queryKey: ["household-memberships"] });
-      if (fileRef.current) fileRef.current.value = "";
       qc.invalidateQueries({ queryKey: ["docs", entityType, entityId] });
       toast.success("Document uploaded");
     } catch (err: any) {
       toast.error(err.message);
     } finally {
+      if (fileRef.current) fileRef.current.value = "";
       setUploading(false);
     }
   }
@@ -237,6 +237,11 @@ export function DocumentsList({ entityType, entityId }: { entityType: string; en
               >
                 {docIcon}
                 <span className="truncate">{docLabel}</span>
+                {!isExternal && d.size_bytes > 0 && (
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {humanSize(d.size_bytes)}
+                  </span>
+                )}
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {format(new Date(d.uploaded_at), "dd MMM yyyy")}
                 </span>
@@ -259,27 +264,31 @@ export function DocumentsList({ entityType, entityId }: { entityType: string; en
 
       {canEdit && (
         <div className="rounded-md border border-dashed border-border/60 p-2 space-y-2">
-          <div className="flex gap-2">
+          <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
             <Button
               size="sm"
-              variant={mode === "upload" ? "default" : "outline"}
+              variant="ghost"
+              aria-pressed={mode === "upload"}
               onClick={() => setMode("upload")}
-              className="h-7 px-2 text-xs"
+              className={`h-7 px-3 text-xs ${mode === "upload" ? "bg-background shadow-sm hover:bg-background" : "text-muted-foreground"}`}
             >
               <Upload className="mr-1 h-3.5 w-3.5" /> Upload
             </Button>
             <Button
               size="sm"
-              variant={mode === "link" ? "default" : "outline"}
+              variant="ghost"
+              aria-pressed={mode === "link"}
               onClick={() => setMode("link")}
-              className="h-7 px-2 text-xs"
+              className={`h-7 px-3 text-xs ${mode === "link" ? "bg-background shadow-sm hover:bg-background" : "text-muted-foreground"}`}
             >
               <Link className="mr-1 h-3.5 w-3.5" /> Add Link
             </Button>
           </div>
 
           <p className="text-[11px] text-muted-foreground">
-            Anyone with a file's link can open it. Share links only with people you trust.
+            Share links only with people you trust. While we do our utmost to protect your data, as
+            a matter of good practice, please do not upload sensitive information or sole original
+            copies here. Always keep a backup.
           </p>
           {mode === "upload" && (
             <p className="text-[11px] text-muted-foreground">Max 10MB · JPEG, PNG, WebP or PDF</p>
@@ -295,7 +304,7 @@ export function DocumentsList({ entityType, entityId }: { entityType: string; en
                 className="hidden"
                 id={`up-${entityId}`}
               />
-              <Button asChild size="sm" variant="outline" disabled={uploading} className="w-full">
+              <Button asChild size="sm" disabled={uploading} className="w-full">
                 <label htmlFor={`up-${entityId}`} className="cursor-pointer">
                   <Upload className="mr-1 h-3.5 w-3.5" />
                   {uploading ? "Uploading…" : "Choose file"}
