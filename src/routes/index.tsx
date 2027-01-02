@@ -1909,5 +1909,3 @@ function PrioritySection({
     </section>
   );
 }
-
-// ── Estate Planning Card ───────────────────────────────────────────────────────

@@ -2,26 +2,36 @@ import { supabase } from "@/integrations/supabase/client";
 
 // One source for the Home card and every export, so they cannot disagree.
 export const ESTATE_DOCS = [
-  { id: "will-draft", name: "Will", minAge: 21, info: "Says who gets what when you pass away." },
+  {
+    id: "will-draft",
+    name: "Will",
+    minAge: 21,
+    info: "A Will specifies how your assets are distributed. Without one, Singapore intestacy laws apply and your estate may not go to who you intend.",
+  },
   {
     id: "lpa-basic",
     name: "LPA",
     minAge: 21,
-    info: "Names who decides for you if you lose mental capacity.",
+    info: "Appoints someone to act for you if you lose mental capacity. Apply early — you cannot apply after capacity is lost.",
   },
   {
     id: "cpf-nomination",
     name: "CPF",
     minAge: 16,
-    info: "CPF savings are not covered by a Will. Nominate separately.",
+    info: "CPF funds do NOT follow your Will. You must nominate separately — otherwise the Public Trustee distributes them under intestacy rules (or an Inheritance Certificate for Muslims).",
   },
   {
     id: "amd-sign",
     name: "AMD",
     minAge: 21,
-    info: "No extraordinary life-sustaining treatment if terminally ill.",
+    info: "Instructs doctors NOT to use extraordinary life-sustaining treatment if you are terminally ill and unconscious. Does not affect normal care.",
   },
-  { id: "acp-complete", name: "ACP", minAge: 21, info: "Your care wishes, written down." },
+  {
+    id: "acp-complete",
+    name: "ACP",
+    minAge: 21,
+    info: "Non-legally-binding document capturing your values and care preferences for end-of-life decisions. Free at most public hospitals.",
+  },
 ];
 
 type Person = { id: string; name: string; birth_year?: number | null };

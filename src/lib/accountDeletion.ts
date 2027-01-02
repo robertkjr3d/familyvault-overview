@@ -39,7 +39,7 @@ export const HOUSEHOLD_BLOCKING_TABLES = [
 // These tables ALSO reference households(id), but all have ON DELETE CASCADE
 // (confirmed via the same introspection query) - deleting the household row
 // cleans these up automatically, no code needed:
-// dismissed_dashboard_items, estate_checklist, household_invites,
+// dismissed_dashboard_items, estate_checklist, estate_member_items, household_invites,
 // household_users, other_assets, travel_checklist_items, credit_cards
 
 const STORAGE_BUCKETS = ["vault-docs", "inventory-photos"] as const;
@@ -86,7 +86,7 @@ async function deleteHouseholdCompletely(supabaseAdmin: any, householdId: string
   }
 
   // Safe now - cascades automatically to dismissed_dashboard_items,
-  // estate_checklist, household_invites, household_users, other_assets,
+  // estate_checklist, estate_member_items, household_invites, household_users, other_assets,
   // travel_checklist_items.
   const { error: householdError } = await supabaseAdmin.from("households").delete().eq("id", householdId);
   if (householdError) throw new Error(`Failed deleting household ${householdId}: ${householdError.message}`);

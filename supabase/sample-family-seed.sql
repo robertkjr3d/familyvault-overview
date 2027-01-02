@@ -270,6 +270,11 @@ BEGIN
     (hh, 'cpf-nomination', true),
     (hh, 'lpa-basic', true);
 
+  INSERT INTO estate_member_items (household_id, member_id, item_id, status) VALUES
+    (hh, m_dan, 'cpf-nomination', 'done'),
+    (hh, m_dan, 'lpa-basic', 'done'),
+    (hh, m_mei, 'cpf-nomination', 'done');
+
   ------------------------------------------------------------------ tidy up
   -- Inserting records above wrote edit-history rows. Remove them: the sample should start clean.
   DELETE FROM audit_log WHERE household_id = hh;

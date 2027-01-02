@@ -1553,9 +1553,6 @@ function SettingsPageInner() {
               ? "Downloading files, this can take a moment…"
               : "Download full backup (Excel + all photos & documents, .zip)"}
           </button>
-          <p className="px-1 text-[11px] text-muted-foreground">
-            "Export everything" is a spreadsheet. "Full backup" also includes your actual files.
-          </p>
           <HashHighlight id="export-summary">
             <button
               onClick={exportAssetSummaryDocx}
