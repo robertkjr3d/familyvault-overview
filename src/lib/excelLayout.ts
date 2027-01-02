@@ -363,7 +363,7 @@ export function readMeBlocks(context: "standalone" | "backup-zip", today: string
   const tail: ReadMeBlock[] = [
     {
       kind: "para",
-      text: "Not included: cash-flow events, estate checklist ticks and projection assumptions. Notes longer than about 25 lines are cut short in the cell; the full text is in the formula bar. This is for your own records and is not financial advice.",
+      text: "Not included: cash-flow events and projection assumptions. Notes longer than about 25 lines are cut short in the cell; the full text is in the formula bar. This is for your own records and is not financial advice.",
     },
   ];
   if (context === "backup-zip") {

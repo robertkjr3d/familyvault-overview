@@ -3,6 +3,7 @@ import { recordConfigs, type FieldDef, type SelectOption } from "@/lib/recordCon
 import type { Member } from "@/hooks/useMembers";
 import { getDisplayUrl, getExportUrl } from "@/lib/storageUrls";
 import { recurrenceLabel } from "@/lib/reminderRecurrence";
+import { estateSheet, fetchEstate } from "@/lib/estateData";
 import { buildInventoryRows, inventorySheetSpec } from "@/lib/inventoryExport";
 import {
   buildWorkbookBuffer,
@@ -285,6 +286,9 @@ function buildActivitySheets(args: {
   ];
 }
 
+const estateFor = async (householdId: string, members: Member[]) =>
+  estateSheet(await fetchEstate(householdId), members);
+
 const FINANCIAL_TABLES: { configKey: keyof typeof recordConfigs; sheetName: string }[] = [
   { configKey: "properties", sheetName: "Properties" },
   { configKey: "loans", sheetName: "Loans" },
@@ -422,6 +426,8 @@ export async function runFullExport(householdId: string, members: Member[]) {
       monthly_income: m.monthly_income ?? "",
     })),
   });
+
+  sheets.push(await estateFor(householdId, members));
 
   const buffer = await writeWorkbook(sheets);
   const blob = new Blob([buffer], {
@@ -609,6 +615,8 @@ export async function runFullBackupZip(householdId: string, members: Member[]) {
       monthly_income: m.monthly_income ?? "",
     })),
   });
+
+  sheets.push(await estateFor(householdId, members));
 
   const workbookBuffer = await writeWorkbook(sheets, "backup-zip");
 

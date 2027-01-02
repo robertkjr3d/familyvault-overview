@@ -20,6 +20,7 @@ import { openFeedback } from "@/lib/feedback";
 import { useFxRates } from "@/hooks/useFxRates";
 import { useToday } from "@/lib/today";
 import { isSurrenderValueVested } from "@/lib/lifetimeChartMath";
+import { estateRows, fetchEstate } from "@/lib/estateData";
 import { runFullExport, runFullBackupZip } from "@/lib/fullExport";
 import { createDemoHousehold } from "@/lib/householdInvites";
 import { useCurrentRole } from "@/lib/useCurrentRole";
@@ -377,6 +378,7 @@ function SettingsPageInner() {
         filter(supabase.from("other_assets").select("*")),
       ]);
 
+      const estate = estateRows(await fetchEstate(activeHouseholdId!), members);
       const properties = propsRes.data ?? [];
       const loans = loansRes.data ?? [];
       const insurance = insRes.data ?? [];
@@ -927,6 +929,25 @@ function SettingsPageInner() {
                 size: 16,
               }),
             ],
+          }),
+        );
+      }
+
+      // Estate planning: one block per document, which stays readable for any family size.
+      children.push(
+        new Paragraph({ text: "Estate Planning", heading: HeadingLevel.HEADING_1, keepNext: true }),
+      );
+      for (const r of estate) {
+        children.push(
+          new Paragraph({ text: r.document, heading: HeadingLevel.HEADING_2, keepNext: true }),
+        );
+        const lines = [`Done: ${r.done}`, `Not yet: ${r.notYet}`];
+        if (r.link) lines.push(`Link or where it's kept: ${r.link}`);
+        if (r.comment) lines.push(...`Comment: ${r.comment}`.split("\n"));
+        children.push(
+          new Paragraph({
+            keepLines: true,
+            children: lines.map((text, i) => new TextRun({ text, break: i ? 1 : 0 })),
           }),
         );
       }
@@ -2284,7 +2305,8 @@ function trashDeletedOn(deletedAt: string | null | undefined): string {
 // of rows that were deleted together (an Inventory folder + everything that
 // was inside it) and must be restored/purged together.
 type TrashDisplayEntry =
-  { kind: "single"; item: any } | { kind: "batch"; batchId: string; items: any[] };
+  | { kind: "single"; item: any }
+  | { kind: "batch"; batchId: string; items: any[] };
 
 function RecycleBin({
   householdId,
