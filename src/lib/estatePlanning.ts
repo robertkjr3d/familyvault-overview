@@ -93,6 +93,13 @@ export const ESTATE_SECTIONS: EstatePlanningSection[] = [
   },
 ];
 
+// "drive.google.com/x" would otherwise open as a page inside the app.
+export function webLink(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  return /^https?:\/\//i.test(v) ? v : `https://${v}`;
+}
+
 export type EstateChecklistRow = {
   item_id: string;
   checked: boolean;

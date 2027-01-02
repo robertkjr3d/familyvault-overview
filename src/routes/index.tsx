@@ -54,7 +54,8 @@ import { HashHighlight } from "@/components/HashHighlight";
 import { useMembers } from "@/hooks/useMembers";
 import { toast } from "sonner";
 import { OnboardingWizard } from "@/components/OnboardingWizard";
-import { ESTATE_SECTIONS, useEstateChecklist } from "@/lib/estatePlanning";
+import { EstateByMember } from "@/components/EstateByMember";
+import { ESTATE_SECTIONS, useEstateChecklist, webLink } from "@/lib/estatePlanning";
 import {
   useProperties,
   useLoans,
@@ -1409,7 +1410,7 @@ function Dashboard() {
         </Suspense>
       </section>
 
-      <EstatePlanningCard />
+      <EstateByMember earlier={<EstatePlanningCard />} />
 
       <OnboardingWizard
         open={onboardingOpen}
@@ -1934,7 +1935,7 @@ function EstatePlanningCard() {
 
   async function saveEditing(itemId: string) {
     await saveDetails(itemId, {
-      external_url: urlDraft.trim() || null,
+      external_url: webLink(urlDraft),
       notes: notesDraft.trim() || null,
     });
     setEditingId(null);

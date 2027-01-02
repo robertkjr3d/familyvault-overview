@@ -48,6 +48,7 @@ function PrivacyPage() {
               savings and CPF balances, other assets, and monthly income figures
             </li>
             <li>Health-related notes you choose to add for yourself or family members</li>
+            <li>Estate planning records and notes you add for family members</li>
             <li>Inventory items and any photos or documents you upload</li>
             <li>Notes, reminders, and history you add against any record</li>
             <li>

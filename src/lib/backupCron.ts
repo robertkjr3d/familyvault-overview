@@ -37,6 +37,7 @@ const ORDER_COLUMNS: Record<string, string[]> = {
   household_users: ["household_id", "user_id"],
   user_profiles: ["user_id"],
   estate_checklist: ["household_id", "item_id"],
+  estate_member_items: ["member_id", "item_id"],
   advisor_link_members: ["link_id", "member_id"],
   advisor_invites: ["token"],
 };
@@ -173,6 +174,7 @@ const CORE_TABLES = [
 const EXTRA_TABLES = [
   "planned_cashflow_events",
   "estate_checklist",
+  "estate_member_items",
   "travel_checklist_items",
   "user_profiles",
   "advisor_household_links",
